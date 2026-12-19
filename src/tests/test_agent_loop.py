@@ -349,3 +349,46 @@ def test_failed_live_calls_replay_when_recorded_and_hand_over_when_not(tep, tmp_
     investigate_with_agent(lost, ctx3, ReplayOnFailureProvider(OfflineProvider(), empty))
     assert lost.fallback and lost.model_source == "handed over to scripted"
     assert lost.conclusion or lost.unknown
+
+
+# ------------------------------------------------------- hidden faults masked
+def test_hidden_fault_numbers_are_masked_in_every_form():
+    from faultlab.tools.knowledge import MASK, mask_hidden
+
+    assert mask_hidden("Fault 11 Reactor Cooling Water Inlet Temperature (alias 4,14)") == \
+        f"{MASK} Reactor Cooling Water Inlet Temperature (alias 4,14)"
+    assert mask_hidden("Fault 4 Reactor Cooling Water Inlet Temperature & Step (alias 11,14)") == \
+        f"Fault 4 Reactor Cooling Water Inlet Temperature & Step (alias {MASK},14)"
+    assert mask_hidden("(alias 5, 15)") == f"(alias {MASK}, 15)"
+    assert mask_hidden("IDV(11) is not IDV(4); idv7, IDV 13 and IDV13 neither") == \
+        f"{MASK} is not IDV(4); {MASK}, {MASK} and {MASK} neither"
+    assert mask_hidden("Faults 1, 2 and 18") == f"Faults {MASK}, 2 and {MASK}"
+    # Known faults and the excluded ones keep their numbers; so do bigger numbers.
+    for keep in ("Fault 10 C Feed Temperature", "Fault 12 (alias 15)", "Fault 2 B Composition",
+                 "IDV 14", "Fault 3 D feed", "stream 11", "Fault 110"):
+        assert mask_hidden(keep) == keep, keep
+
+
+def test_the_model_sees_masked_passages_and_can_still_cite_them(tep):
+    import re as _re
+
+    from faultlab.tools.knowledge import MASK
+
+    case, ctx = _case(tep, "idv11", 6)
+    out = execute_tool("search_literature", {"query": "reactor cooling water inlet temperature step", "k": 10}, ctx)
+    texts = [p["text"] for p in out["data"]["passages"]]
+    assert any(MASK in t for t in texts) and MASK in out["data"]["note"]
+    hidden = _re.compile(r"\b(?:fault|idv|alias)\D{0,3}\(?\s*(1|5|7|11|13|1[6-9]|20)(?!\d)", _re.I)
+    assert not any(hidden.search(t) for t in texts), texts
+    shown = next(p for p in out["data"]["passages"] if p["text"].startswith("Fault 4 ") and MASK in p["text"])
+    ok = execute_tool("propose_hypothesis", {
+        "id": "idv4", "mechanism": "cooling water inlet step", "prediction": "valve opens",
+        "kind": "process", "source_id": shown["source_id"], "quote": shown["text"]}, ctx)
+    assert ok["ok"] and ok["data"]["accepted"], ok
+    forged = shown["text"].replace(f"alias {MASK}", "alias 99")
+    bad = execute_tool("propose_hypothesis", {
+        "id": "idv14", "mechanism": "valve sticking", "prediction": "valve cycles",
+        "kind": "actuator", "source_id": shown["source_id"], "quote": forged}, ctx)
+    assert not bad["ok"] and "quote was not found" in bad["error"]["message"]
+    # Only what the model is shown is masked: the corpus itself is untouched.
+    assert any("alias 11,14" in p.text for p in tep.corpus.search("reactor cooling water inlet temperature step", k=10))

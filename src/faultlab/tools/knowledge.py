@@ -8,6 +8,8 @@ explaining an anomaly with a story nobody can test or check.
 
 from __future__ import annotations
 
+import re
+
 from pydantic import BaseModel, Field
 
 from faultlab.science.hypothesis import Citation, Hypothesis
@@ -30,6 +32,56 @@ class ProposeArgs(BaseModel):
 
 class Empty(BaseModel):
     pass
+
+
+# --------------------------------------------------------------------------- #
+# Hidden faults in the reading list. A published table names every TEP fault,
+# the hidden ones included ("Fault 11 ... (alias 4,14)"). The library cannot
+# test those, so a model that reads their numbers spends calls proposing them
+# and being refused. Their numbers are masked in what search_literature shows
+# the model; the passage itself is kept, and nothing else reads this text: the
+# scripted investigator and the literature priors search the corpus directly.
+# --------------------------------------------------------------------------- #
+MASK = "[fault not in library]"
+
+
+def _hidden_numbers() -> set[int]:
+    from faultlab.plant import tep_dictionary
+
+    ids = tuple(tep_dictionary.UNKNOWN_FAULTS) + tuple(tep_dictionary.UNDISCLOSED)
+    return {int(i.removeprefix("idv")) for i in ids}
+
+
+_IDV = re.compile(r"\bidv\s*\(\s*(\d{1,2})\s*\)|\bidv\s*(\d{1,2})(?!\d)", re.I)
+_LIST = r"\d{1,2}(?:\s*(?:,|&|and|or|to|-|–)\s*\d{1,2})*(?!\d)"
+_FAULTS = re.compile(rf"\b(faults?)\s+({_LIST})", re.I)
+_ALIAS = re.compile(rf"\b(alias(?:es)?)\s+({_LIST})", re.I)
+
+
+def mask_hidden(text: str) -> str:
+    """`text` with the numbers of faults outside the library replaced by MASK."""
+    hidden = _hidden_numbers()
+
+    def idv(m):
+        return MASK if int(m.group(1) or m.group(2)) in hidden else m.group(0)
+
+    def numbers(seq: str) -> str:
+        return re.sub(r"\d{1,2}", lambda n: MASK if int(n.group(0)) in hidden else n.group(0), seq)
+
+    def faults(m):
+        nums = re.findall(r"\d{1,2}", m.group(2))
+        if len(nums) == 1 and int(nums[0]) in hidden:
+            return MASK
+        return f"{m.group(1)} {numbers(m.group(2))}"
+
+    text = _IDV.sub(idv, text)
+    text = _FAULTS.sub(faults, text)
+    return _ALIAS.sub(lambda m: f"{m.group(1)} {numbers(m.group(2))}", text)
+
+
+def _shown(case):
+    """How this case's passages are rewritten for the model: masked on TEP, untouched elsewhere."""
+    return mask_hidden if case.plant == "tep" else None
 
 
 @define_tool(
@@ -67,13 +119,17 @@ def list_mechanisms(_: Empty, ctx: ToolContext) -> dict:
 )
 def search_literature(args: SearchArgs, ctx: ToolContext) -> dict:
     hits = ctx.case.corpus.search(args.query, k=args.k)
-    return {
+    shown = _shown(ctx.case) or (lambda t: t)
+    out = {
         "query": args.query,
         "passages": [
-            {"source_id": p.doc_id, "title": p.title, "text": p.text, "score": round(p.score, 4)}
+            {"source_id": p.doc_id, "title": p.title, "text": shown(p.text), "score": round(p.score, 4)}
             for p in hits
         ],
     }
+    if any(MASK in p["text"] for p in out["passages"]):
+        out["note"] = f"{MASK} marks a fault the library has no recorded runs of: it cannot be proposed or tested."
+    return out
 
 
 @define_tool(
@@ -94,7 +150,7 @@ def propose_hypothesis(args: ProposeArgs, ctx: ToolContext) -> dict:
             f"{args.id!r} is not a mechanism this simulator can run, so the hypothesis cannot be "
             f"tested. Call list_mechanisms and choose one of those ids."
         )
-    if not case.corpus.verify_quote(args.source_id, args.quote):
+    if not case.corpus.verify_quote(args.source_id, args.quote, shown=_shown(case)):
         raise ToolError(
             f"The quote was not found in document {args.source_id!r}. Cite words that appear in "
             "the document exactly, or search again for a passage that supports this mechanism."

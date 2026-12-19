@@ -208,10 +208,17 @@ class Corpus:
     def get(self, doc_id: str) -> Document | None:
         return next((d for d in self.documents if d.id == doc_id), None)
 
-    def verify_quote(self, doc_id: str, quote: str) -> bool:
-        """A citation is only real if the words are in the document."""
+    def verify_quote(self, doc_id: str, quote: str, shown=None) -> bool:
+        """A citation is only real if the words are in the document.
+
+        `shown`, if given, is how passages were rewritten before a reader saw
+        them (hidden-fault numbers masked, `tools/knowledge.py`); a quote of
+        the text as shown is checked against the document rewritten the same way.
+        """
         doc = self.get(doc_id)
         if doc is None or not quote.strip():
             return False
         norm = lambda s: " ".join(s.lower().split())
-        return norm(quote)[:160] in norm(doc.text)
+        if norm(quote)[:160] in norm(doc.text):
+            return True
+        return shown is not None and norm(quote)[:160] in norm(shown(doc.text))
