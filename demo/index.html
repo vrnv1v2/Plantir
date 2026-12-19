@@ -1,0 +1,985 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FaultLab investigation demo</title>
+<meta name="claude:search" content="An animated, playful walkthrough of an AI fault investigation on a chemical plant. Pick a recorded run, play its timeline from normal (green) into the fault (red), and the page scrolls down through each stage: abnormal readings, a literature search with a scientist running between bookshelf and whiteboard, three sandboxes where cartoon scientists type at laptops beside live terminals, a sigma comparison at a chalkboard, and a final report with label, reasons and actions.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Fredoka:wght@500;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+  --bg:light-dark(#ffffff,#121519);--panel:light-dark(#d5dbe0,#1d2227);--card:light-dark(#ffffff,#1b2027);
+  --ink:light-dark(#121619,#f2f5f7);--mute:light-dark(#3c4650,#c3cbd3);--line:light-dark(#c2cad2,#3a424a);
+  --soft:light-dark(#eef1f4,#272e36);--red:#e8251a;--redsoft:light-dark(#fde4e2,#3d201d);
+  --ok:light-dark(#137a41,#45d483);--oksoft:light-dark(#d8f2e3,#183a28);
+  --sky:light-dark(#2350d8,#0d1838);--sun:#ffc93c;--wall:light-dark(#e9f0ff,#18233f);--wood:#c98b4e;
+  --term:#0d1013;--tbar:#1b2026;--tink:#e6ebef;--tmute:#9aa6b1;--tcode:#a9cbff;--tgood:#5fe39a;--tbad:#ff8278;
+  --body:"Atkinson Hyperlegible",Verdana,system-ui,sans-serif;--disp:Fredoka,"Atkinson Hyperlegible",system-ui,sans-serif;
+  --mono:"Atkinson Hyperlegible Mono",ui-monospace,Consolas,monospace}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:19px/1.55 var(--body);overflow-x:clip}
+h1,h2,h3,h4{font-family:var(--disp);font-weight:600;line-height:1.08;margin:0}
+h1{font-size:clamp(32px,4.4vw,48px)}
+h2{font-size:clamp(28px,3vw,38px)}
+h3{font-size:clamp(26px,2.6vw,34px)}
+h4{font-size:23px}
+code{font-family:var(--mono);font-size:.92em;overflow-wrap:anywhere}
+button,select{font:inherit;color:inherit}
+:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+.band{padding-block:clamp(22px,3vw,40px);padding-inline:max(4vw,16px)}
+.wrap{max-width:1320px;margin:0 auto}
+.top{background:var(--panel)}
+.note{color:var(--mute);font-size:17px;max-width:72ch;margin:8px 0 20px}
+.deck{display:grid;grid-template-columns:minmax(0,330px) minmax(0,1fr);gap:20px}
+@media(max-width:860px){.deck{grid-template-columns:minmax(0,1fr)}}
+
+/* run picker */
+.runs{display:flex;flex-direction:column;gap:8px}
+.runs>p{margin:0 0 2px;font-weight:700}
+.run{display:grid;gap:6px;text-align:left;padding:10px 12px;border-radius:12px;border:3px solid transparent;
+  background:color-mix(in srgb,var(--card) 60%,transparent);cursor:pointer;min-height:44px;transition:background .25s,border-color .25s}
+.run:hover{background:var(--card)}
+.run[aria-pressed=true]{background:var(--card);border-color:var(--ink)}
+.run .l1{display:flex;justify-content:space-between;gap:8px;font-weight:700}
+.run .l2{font-size:17px;color:var(--mute)}
+.run .seen{font-size:17px;color:var(--ok);font-weight:700;opacity:0;transition:opacity .4s}
+.run.did .seen{opacity:1}
+.mini{display:flex;height:7px;border-radius:4px;overflow:hidden}
+.g{background:var(--ok)}.r{background:var(--red)}
+
+/* player */
+.player{background:var(--card);border-radius:16px;padding:16px clamp(14px,2vw,22px) 18px;display:flex;flex-direction:column}
+.ctrl{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px}
+#play{width:56px;height:56px;border-radius:50%;border:0;background:var(--ink);color:var(--bg);display:grid;place-items:center;cursor:pointer;flex:none;transition:transform .15s}
+#play:active{transform:scale(.92)}
+#play svg{width:22px;height:22px;fill:currentColor}
+.ghost{min-height:44px;padding:0 14px;border-radius:10px;border:2px solid var(--line);background:transparent;cursor:pointer;font-weight:700}
+select.ghost{font-size:18px}
+.clock{font:600 28px/1 var(--mono);font-variant-numeric:tabular-nums}
+.clock small{font-size:18px;color:var(--mute);font-weight:400}
+#status{flex:1 1 240px;font-size:18px;color:var(--mute);transition:color .3s}
+#status.alarm{color:var(--red);font-weight:700}
+#status.done{color:var(--ok);font-weight:700}
+.tl{position:relative;height:48px;margin-top:14px;cursor:pointer;touch-action:none;border-radius:8px}
+.tl .track{position:absolute;inset:13px 0;display:flex;border-radius:8px;overflow:hidden}
+.tl .veil{position:absolute;inset:13px 0;background:color-mix(in srgb,var(--card) 62%,transparent);transform-origin:right;border-radius:0 8px 8px 0}
+.tl .hd{position:absolute;top:2px;bottom:2px;left:0;width:4px;margin-left:-2px;border-radius:2px;background:var(--ink);will-change:transform}
+.tl .hd::after{content:"";position:absolute;top:-3px;left:-6px;width:16px;height:16px;border-radius:50%;background:var(--ink)}
+.tl .al{position:absolute;top:-6px;left:0;width:0;height:0;border:8px solid transparent;border-top:10px solid var(--red);margin-left:-8px;opacity:0;transition:opacity .3s}
+.tl .al.on{opacity:1}
+.tl .on-lbl{position:absolute;top:13px;height:22px;line-height:22px;font-size:16px;color:#fff;font-weight:700;white-space:nowrap;transform:translateX(8px);pointer-events:none}
+.ticks{display:flex;justify-content:space-between;font-size:17px;color:var(--mute);margin-top:6px;font-variant-numeric:tabular-nums}
+.chart{position:relative;margin-top:14px;flex:1;min-height:180px}
+#trend{display:block;width:100%;height:100%;min-height:180px}
+.ink{color:var(--ink)}.mut{color:var(--mute)}.red{color:var(--red)}.soft{color:var(--soft)}
+
+/* investigation: stages stacked top to bottom on a blue lab ground */
+.flowband{background:var(--sky);color:#fff;padding-bottom:clamp(60px,10vh,120px)}
+.flowhead{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 18px;margin-bottom:20px}
+.flowhead p{margin:0;font-size:19px;color:#fff}
+.stage{background:var(--card);color:var(--ink);border-radius:20px;padding:clamp(16px,2.4vw,28px);border:4px solid transparent;transition:border-color .5s}
+.stage.on{border-color:var(--sun)}
+.stage.done{border-color:transparent}
+.sh{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 16px}
+.tool{font-size:18px;color:var(--mute);margin:6px 0 0}
+.pill{font-size:18px;font-weight:700;padding:4px 14px;border-radius:99px;background:var(--soft);color:var(--mute);white-space:nowrap;display:inline-flex;align-items:center;gap:8px}
+.stage.on .pill{background:var(--sun);color:#14181d}
+.stage.done .pill{background:var(--ok);color:#fff}
+.idle{margin:10px 0 0;color:var(--mute)}
+.stage.on .idle{display:none}
+.body{display:flex;flex-direction:column;gap:14px}
+.body:not(:empty){margin-top:16px}
+.cols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px 28px;align-items:start}
+@media(max-width:820px){.cols{grid-template-columns:minmax(0,1fr)}}
+.col{display:flex;flex-direction:column;gap:12px}
+.wire{width:6px;height:44px;margin-left:clamp(36px,5vw,56px);border-radius:3px;background:rgba(255,255,255,.3);position:relative;overflow:hidden}
+.wire::after{content:"";position:absolute;inset:0;background:var(--sun);transform:scaleY(0);transform-origin:top;transition:transform .5s ease-in}
+.wire.on::after{transform:scaleY(1)}
+.in{animation:rise .5s cubic-bezier(.2,.7,.2,1) both}
+@keyframes rise{from{opacity:0;transform:translateY(12px)}}
+.spin{width:14px;height:14px;border-radius:50%;border:3px solid currentColor;border-right-color:transparent;animation:rot .8s linear infinite;flex:none;display:inline-block}
+@keyframes rot{to{transform:rotate(1turn)}}
+.line{margin:0}
+
+/* scenes and scientists */
+.scene{position:relative;height:178px;margin-top:16px;border-radius:14px;background:var(--wall);overflow:hidden}
+.scene:empty{display:none}
+.scene::after{content:"";position:absolute;left:0;right:0;bottom:0;height:10px;background:color-mix(in srgb,var(--ink) 14%,transparent)}
+.actor{position:absolute;bottom:4px;width:72px;margin-left:-36px;z-index:2}
+.actor svg{display:block;width:72px;height:112px;overflow:visible}
+.actor .shadow{fill:rgba(0,0,0,.16)}
+.sci g{transform-box:fill-box;transition:transform .4s cubic-bezier(.3,1.5,.5,1)}
+.sci .lgL,.sci .lgR,.sci .lgF,.sci .lgB,.sci .amL,.sci .amR,.sci .amF,.sci .amB{transform-origin:50% 6%}
+.sci .hd{transform-origin:50% 90%}
+.run .lgF,.run .amB{animation:swing .4s ease-in-out infinite alternate}
+.run .lgB,.run .amF{animation:swing .4s ease-in-out infinite alternate-reverse}
+.run .who{animation:bob .2s ease-in-out infinite alternate}
+@keyframes swing{from{transform:rotate(34deg)}to{transform:rotate(-34deg)}}
+@keyframes bob{to{transform:translateY(-4px)}}
+.idle-p .who{animation:breathe 2.4s ease-in-out infinite}
+@keyframes breathe{50%{transform:translateY(-1.5px)}}
+.point .amR{transform:rotate(-100deg)}
+.cheer .amL{transform:rotate(150deg)}.cheer .amR{transform:rotate(-150deg)}
+.cheer .who{animation:hop .45s ease-in-out infinite alternate}
+@keyframes hop{to{transform:translateY(-8px)}}
+.shrug .amL{transform:rotate(55deg)}.shrug .amR{transform:rotate(-55deg)}.shrug .hd{transform:rotate(-9deg)}
+.think .amR{transform:rotate(-155deg)}.think .hd{transform:rotate(7deg)}
+.startle .amL{transform:rotate(130deg)}.startle .amR{transform:rotate(-130deg)}
+.startle .who{animation:jump .5s ease-out 3}
+@keyframes jump{40%{transform:translateY(-16px)}}
+.type .amL{animation:tapL .17s ease-in-out infinite alternate}
+.type .amR{animation:tapR .2s ease-in-out infinite alternate}
+.type .hd{animation:nod 1.1s ease-in-out infinite}
+@keyframes tapL{from{transform:rotate(-24deg)}to{transform:rotate(-34deg)}}
+@keyframes tapR{from{transform:rotate(24deg)}to{transform:rotate(34deg)}}
+@keyframes nod{50%{transform:rotate(3deg)}}
+.shuttle{animation:shuttle var(--dur,3.2s) linear infinite}
+.shuttle svg{animation:face var(--dur,3.2s) steps(1) infinite}
+@keyframes shuttle{0%{transform:translateX(0)}50%{transform:translateX(var(--w))}100%{transform:translateX(0)}}
+@keyframes face{0%{transform:scaleX(1)}50%{transform:scaleX(-1)}}
+.bub{position:absolute;bottom:calc(100% + 2px);left:50%;transform:translateX(-50%);width:max-content;max-width:280px;background:#fff;color:#14181d;
+  border:2px solid #14181d;border-radius:14px;padding:4px 11px;font:700 17px/1.3 var(--body);text-align:center;animation:pop .4s cubic-bezier(.3,1.6,.5,1) both;z-index:5}
+.bub::after{content:"";position:absolute;top:100%;left:50%;margin-left:-6px;border:6px solid transparent;border-top-color:#14181d}
+@keyframes pop{from{opacity:0;transform:translateX(-50%) scale(.6)}}
+.lamp{position:absolute;bottom:10px;width:14px;height:86px;background:#5b6672;border-radius:4px 4px 0 0}
+.lamp::before{content:"";position:absolute;top:-30px;left:-13px;width:40px;height:34px;border-radius:20px 20px 6px 6px;background:#9aa6b1;border:3px solid #14181d}
+.lamp.on::before{background:var(--red);animation:blink .5s steps(1) infinite}
+@keyframes blink{50%{background:#ffd0cc}}
+.scr{position:absolute;bottom:40px;width:150px;height:96px;border-radius:10px;background:#14181d;border:5px solid #5b6672;overflow:hidden}
+.scr::after{content:"";position:absolute;left:50%;bottom:-40px;width:10px;height:40px;background:#5b6672}
+.scr svg{width:100%;height:100%}
+.scr .wave{stroke:var(--ok);stroke-width:3;fill:none}
+.scr.bad .wave{stroke:var(--red)}
+.shelf,.board{position:absolute;bottom:10px}
+.board{right:3%;width:220px;height:130px;bottom:30px;border-radius:8px;background:#fff;border:5px solid #8a96a3;padding:8px 12px;color:#14181d;font:600 19px/1.35 var(--disp)}
+.board.chalk{background:#25303b;color:#f4f6f8;border-color:var(--wood)}
+.board p{margin:0}
+.hall{position:relative;height:150px}
+.track{position:absolute;left:12px;right:12px;bottom:0;top:0}
+.desk{position:relative;height:178px;border-radius:14px 14px 0 0;background:var(--wall);overflow:hidden}
+.tbl{position:absolute;left:6%;right:6%;bottom:0;height:38px;background:var(--wood);border-radius:10px 10px 0 0;z-index:3}
+.tbl::before{content:"";position:absolute;left:0;right:0;top:0;height:6px;background:#e2a86d;border-radius:10px 10px 0 0}
+.lap{position:absolute;left:50%;bottom:36px;width:96px;height:58px;margin-left:-48px;z-index:4}
+.desk .actor{bottom:40px}
+.glyph{position:absolute;bottom:92px;z-index:5;font:600 18px var(--mono);color:var(--sky);animation:up 1.4s ease-out forwards;pointer-events:none}
+@keyframes up{from{opacity:0;transform:translateY(0)}20%{opacity:1}to{opacity:0;transform:translateY(-70px)}}
+
+/* monitor */
+.dots{display:grid;grid-template-columns:repeat(13,minmax(0,1fr));gap:5px}
+.dots i{aspect-ratio:1;border-radius:4px;background:var(--soft);transition:background .3s,transform .35s}
+.dots.scan i{background:var(--oksoft);transition-delay:calc(var(--i) * 13ms)}
+.dots.scan i.hot{background:var(--red);transform:scale(1.18);transition-delay:0s}
+.dl{display:flex;justify-content:space-between;font-size:17px;color:var(--mute);margin-top:-4px}
+.abn{display:grid;gap:5px;padding:12px 14px;background:var(--redsoft);border-radius:12px}
+.abn .a1{display:flex;justify-content:space-between;gap:10px;font-weight:700}
+.abn .a1 b{flex:none;color:var(--red);font-variant-numeric:tabular-nums;white-space:nowrap;font-size:23px}
+.abn .a2{font-size:18px;color:var(--mute);font-variant-numeric:tabular-nums}
+.meter{position:relative;height:10px;background:color-mix(in srgb,var(--ink) 10%,transparent);border-radius:5px;overflow:hidden}
+.meter .f{position:absolute;inset:0;background:var(--red);transform:scaleX(0);transform-origin:left;transition:transform .9s cubic-bezier(.3,.7,.2,1)}
+.sum{font-size:21px;font-weight:700;color:var(--red);margin:0}
+
+/* agent */
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{font:17px var(--mono);padding:2px 8px;border-radius:8px;border:2px dashed var(--line);color:var(--ink);transition:background .35s,color .35s}
+.chip.used{background:var(--ink);color:var(--bg);border:2px solid var(--ink)}
+.srch{display:flex;align-items:center;gap:10px;font-weight:700;margin:0;font-size:21px}
+.docs{display:flex;flex-direction:column;gap:10px}
+.doc{display:grid;grid-template-columns:20px minmax(0,1fr);gap:10px;align-items:start}
+.doc .ic{margin-top:3px;color:var(--mute);font-weight:700}
+.doc.hit .ic{color:var(--ok)}
+.doc .dt{font-weight:700}
+.doc.miss .dt{color:var(--mute);font-weight:400}
+.doc .dm{font-size:18px}
+.doc q{display:block;border-left:3px solid var(--sun);padding-left:10px;margin-top:6px;font-style:italic}
+.hyps{display:flex;flex-direction:column;gap:8px}
+.hyp{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:6px 10px;align-items:center;padding:8px 12px;border-radius:12px;border:3px solid transparent;transition:opacity .5s,border-color .5s,background .5s}
+.hyp code{font-weight:600}
+.hyp .pv{font-variant-numeric:tabular-nums;font-weight:700}
+.hyp .meter{grid-column:1/-1;height:7px}
+.hyp .meter .f{background:var(--sky)}
+.hyp.pick{border-color:var(--sun);background:color-mix(in srgb,var(--sun) 18%,var(--card))}
+.hyp.drop{opacity:.55}
+.hyp.drop .nm{text-decoration:line-through}
+
+/* sandboxes */
+.boxes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}
+@media(max-width:1120px){.boxes{grid-template-columns:minmax(0,1fr)}}
+.box{display:flex;flex-direction:column}
+.term{background:var(--term);color:var(--tink);border-radius:0 0 14px 14px;overflow:hidden;font:17px/1.55 var(--mono);flex:1}
+.term .tb{display:flex;align-items:center;gap:8px;padding:8px 12px;background:var(--tbar);color:var(--tmute)}
+.term .tb span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--tink)}
+.term .tb b{margin-left:auto;font-weight:400;white-space:nowrap}
+.term pre{margin:0;padding:10px 14px;white-space:pre-wrap;overflow-wrap:anywhere;font:inherit}
+.term .code{color:var(--tcode);min-height:1.55em}
+.term .out{border-top:1px solid #2a3138;min-height:1.55em}
+.term .out:empty{display:none}
+.term .good{color:var(--tgood);font-weight:600}.term .bad{color:var(--tbad);font-weight:600}.term .dim{color:var(--tmute)}
+.caret::after{content:"";display:inline-block;width:8px;height:1.05em;vertical-align:-2px;background:var(--tink);animation:blinkc 1s steps(1) infinite}
+@keyframes blinkc{50%{opacity:0}}
+
+/* consolidate */
+.form{margin:0;font-size:21px}
+.fit{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 14px;padding:14px 16px;border-radius:14px;border:3px solid var(--soft);transition:border-color .5s,background .5s}
+.fit .fn{font-weight:700;font-size:21px}
+.fit .fv{font:600 30px/1 var(--mono);font-variant-numeric:tabular-nums;text-align:right}
+.fit .eq{grid-column:1/-1;font:18px/1.45 var(--mono);color:var(--mute);overflow-wrap:anywhere}
+.fit .meter{grid-column:1/-1;height:14px;overflow:visible;border-radius:7px}
+.fit .meter .f{border-radius:7px}
+.fit .thr{position:absolute;top:-6px;bottom:-6px;width:3px;background:var(--ink)}
+.fit .thl{grid-column:1/-1;font-size:17px;color:var(--mute);display:flex;justify-content:space-between}
+.fit.best{border-color:var(--ok);background:var(--oksoft)}
+.fit.best .meter .f{background:var(--ok)}
+.fit.near{border-color:var(--red)}
+.verdict{font-size:23px;font-weight:700;margin:0;padding:14px 16px;border-radius:14px;background:var(--soft)}
+
+/* report */
+.rep{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:18px 32px}
+@media(max-width:820px){.rep{grid-template-columns:minmax(0,1fr)}}
+.rep .k{font-size:18px;color:var(--mute);margin:0}
+.rep .lab{font-size:clamp(28px,3.4vw,40px);margin:4px 0 8px}
+.rep.abstain .lab{color:var(--red)}
+.rep ol,.rep ul{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:10px}
+.todo{padding-left:0!important}
+.todo li{list-style:none;display:grid;gap:6px;padding:12px 14px;border-radius:12px;background:var(--soft)}
+.tag{justify-self:start;font-size:17px;padding:2px 10px;border-radius:99px;background:var(--oksoft);color:var(--ok);font-weight:700}
+.tag.plant{background:var(--redsoft);color:var(--red)}
+.nofix{margin:0;font-size:19px;padding:12px 14px;border-radius:12px;background:var(--soft)}
+.key{margin:0;padding:12px 14px;border-radius:12px;border:2px dashed var(--line)}
+
+.pulse,.ring{position:fixed;left:0;top:0;width:20px;height:20px;margin:-10px 0 0 -10px;border-radius:50%;pointer-events:none;z-index:60}
+.pulse{background:var(--red);box-shadow:0 0 0 7px rgba(232,37,26,.25)}
+.ring{border:3px solid var(--red)}
+#follow{position:fixed;right:16px;bottom:16px;z-index:70;min-height:48px;padding:0 18px;border-radius:99px;border:0;background:var(--sun);color:#14181d;font-weight:700;cursor:pointer;box-shadow:0 4px 14px rgba(0,0,0,.25)}
+footer{color:var(--mute);font-size:17px}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;transition-delay:0s!important}}
+</style>
+</head>
+<body>
+<section class="band top">
+  <div class="wrap">
+    <h1>FaultLab investigation demo</h1>
+    <p class="note">Illustrative replay. Readings, sigmas and source matches are scripted for this demo; the run layout follows the Tennessee Eastman testing set of Rieth et al. (2017): 48 h of 3-minute samples, fault introduced at hour 8. Plant-manual excerpts are synthetic.</p>
+    <div class="deck">
+      <div class="runs" id="runs"><p>Pick a day's run</p></div>
+      <div class="player">
+        <div class="ctrl">
+          <button id="play" aria-label="Play"><svg viewBox="0 0 20 20" id="pico"><path d="M5 3l12 7-12 7z"/></svg></button>
+          <div class="clock"><span id="clock">00:00</span> <small>/ 48:00</small></div>
+          <button class="ghost" id="restart">Restart</button>
+          <select class="ghost" id="speed" aria-label="Playback speed">
+            <option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option>
+          </select>
+          <span id="status">Normal operation. Press play, or click the timeline to jump ahead.</span>
+        </div>
+        <div class="tl" id="tl" role="slider" tabindex="0" aria-label="Run timeline" aria-valuemin="0" aria-valuemax="48" aria-valuenow="0">
+          <div class="track" id="track"></div>
+          <div class="veil" id="veil"></div>
+          <span class="on-lbl" id="onlbl">fault starts 08:00</span>
+          <div class="al" id="al"></div>
+          <div class="hd" id="hd"></div>
+        </div>
+        <div class="ticks" id="ticks"></div>
+        <div class="chart"><canvas id="trend" aria-label="Trend of the two most deviating readings, in sigma from normal"></canvas></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="band flowband" id="flowband">
+  <div class="wrap">
+    <div class="flowhead">
+      <h2>Investigation</h2>
+      <p id="flowsub">Starts on its own when the alarm fires. The page follows along as it runs.</p>
+    </div>
+    <article class="stage" id="s0">
+      <div class="sh"><div><h3>Monitor</h3><p class="tool"><code>get_alarm</code> watches all 52 readings</p></div><span class="pill">watching</span></div>
+      <div class="scene" id="mscene"></div>
+      <div class="body"></div>
+    </article>
+    <div class="wire"></div>
+    <article class="stage" id="s1">
+      <div class="sh"><div><h3>Agent: sources and hypotheses</h3><p class="tool"><code>search_literature</code> and <code>propose_hypothesis</code></p></div><span class="pill">waiting</span></div>
+      <p class="idle">An agent is spawned when the alarm fires. It reads the papers and plant manuals, then proposes causes.</p>
+      <div class="scene"></div>
+      <div class="body"></div>
+    </article>
+    <div class="wire"></div>
+    <article class="stage" id="s2">
+      <div class="sh"><div><h3>Sandboxes</h3><p class="tool"><code>run_experiment</code> three times, in parallel</p></div><span class="pill">waiting</span></div>
+      <p class="idle">Each shortlisted hypothesis gets its own sandbox and its own scientist.</p>
+      <div class="scene"></div>
+      <div class="body"></div>
+    </article>
+    <div class="wire"></div>
+    <article class="stage" id="s3">
+      <div class="sh"><div><h3>Consolidate</h3><p class="tool">mismatch in σ, then <code>conclude</code></p></div><span class="pill">waiting</span></div>
+      <p class="idle">Every prediction is scored against the actual readings. Over 3σ means it does not explain them.</p>
+      <div class="scene"></div>
+      <div class="body"></div>
+    </article>
+    <div class="wire"></div>
+    <article class="stage" id="s4">
+      <div class="sh"><div><h3>Report</h3><p class="tool"><code>recommend_actions</code></p></div><span class="pill">waiting</span></div>
+      <p class="idle">The label, why, and what to do when a fix is documented.</p>
+      <div class="scene"></div>
+      <div class="body"></div>
+    </article>
+  </div>
+</section>
+<footer class="band"><div class="wrap">FaultLab demo page. Nothing here touches a plant: recommended actions that change the plant need operator approval.</div></footer>
+<button id="follow" hidden>Follow the investigation</button>
+
+<div hidden><span class="ink" id="c-ink"></span><span class="mut" id="c-mut"></span><span class="red" id="c-red"></span><span class="soft" id="c-soft"></span></div>
+
+<script>
+{
+const H = 48, ONSET = 8, STEP = 0.05, THR = 3.0;
+
+// name, unit, normal value, sigma of normal operation, decimals
+const SENS = {
+  xmeas_1: ['A feed flow', 'kscmh', 0.251, 0.025, 3],
+  xmeas_4: ['A and C feed flow', 'kscmh', 9.35, 0.09, 2],
+  xmeas_7: ['Reactor pressure', 'kPa', 2705, 5.5, 0],
+  xmeas_11: ['Separator temperature', '°C', 80.11, 0.08, 2],
+  xmeas_13: ['Separator pressure', 'kPa', 2634, 5, 0],
+  xmeas_21: ['Reactor cooling water outlet', '°C', 94.6, 0.06, 2],
+  xmeas_22: ['Condenser cooling water outlet', '°C', 77.3, 0.1, 2],
+  xmeas_23: ['Reactor feed, A', 'mol%', 32.19, 0.25, 2],
+  xmv_3: ['A feed valve', '%', 24.64, 0.9, 1],
+  xmv_4: ['A and C feed valve', '%', 61.3, 0.6, 1],
+  xmv_10: ['Reactor cooling water valve', '%', 41.11, 0.55, 1],
+  xmv_11: ['Condenser cooling water valve', '%', 18.11, 0.9, 1],
+};
+
+const DOCS = [
+  ['rieth', 'Rieth et al. 2017, TEP dataset notes', 'dataset'],
+  ['fexp', 'FaultExplainer, 2024', 'paper'],
+  ['arca', 'AgentRCA, 2026', 'paper'],
+  ['oper', 'OperAItor, 2026', 'paper'],
+  ['cnn', 'Enhanced CNN fault diagnosis, 2022', 'paper'],
+  ['dad', 'Deep anomaly detection on TEP, 2023', 'paper'],
+  ['man', '', 'plant manual, synthetic'],
+];
+
+// abn: [reading, shift in sigma]. hyps sorted by literature prior; the first three are tested,
+// pred holds each one's predicted shift for the same readings, in the same order.
+const ROWS = [
+  { day: 'Mon 7 Dec', run: 3, fault: 4, truth: 'reactor cooling water inlet temperature step', tau: .35,
+    abn: [['xmv_10', 8.4], ['xmeas_21', 6.1]],
+    hits: { fexp: 'cooling water, inlet temperature', arca: 'reactor cooling, valve', oper: 'cooling water supply' },
+    man: ['Unit manual: reactor cooling circuit', 'A warmer cooling water supply shows first as a wider-open reactor cooling valve and a hotter return; reactor temperature itself barely moves while the loop has headroom.'],
+    hyps: [
+      { id: 'idv4', name: 'Reactor cooling water inlet temperature step', prior: .34, pred: [8.1, 5.8] },
+      { id: 'idv14', name: 'Reactor cooling water valve sticking', prior: .21, pred: [1.2, 0.9] },
+      { id: 'idv11', name: 'Reactor cooling water inlet temperature varies', prior: .19, pred: [0.6, 0.4] },
+      { id: 'idv13', name: 'Reaction kinetics drift', prior: .11 },
+      { id: 'idv3', name: 'D feed temperature step', prior: .08 },
+      { id: 'idv9', name: 'D feed temperature varies', prior: .07 }],
+    why: ['The reactor cooling water valve (xmv_10) opened 8.4σ and the cooling water return (xmeas_21) ran 6.1σ hot while reactor temperature held: the loop is fighting a warmer supply, not extra reaction heat.',
+      'Replaying recorded idv4 runs reproduces both shifts to within 0.3σ.',
+      'A sticking valve (idv14) or a varying supply (idv11) changes the spread, not the mean; both sit more than 6σ off.'],
+    todo: [['Ask utilities to check the reactor cooling water supply temperature', false],
+      ['Reduce production rate until the reactor cooling water supply recovers', true]] },
+  { day: 'Tue 8 Dec', run: 7, fault: 1, truth: 'A/C feed ratio step', tau: .45,
+    abn: [['xmeas_1', 6.3], ['xmv_3', 5.9], ['xmeas_4', -4.2], ['xmv_4', -3.8]],
+    hits: { rieth: 'stream 4, feed', fexp: 'A/C feed ratio', oper: 'A feed, ratio' },
+    man: ['Unit manual: feed system', 'If stream 4 arrives lean in A, the A feed controller makes up the difference on stream 1: expect the A feed valve to open while the combined A and C flow falls back.'],
+    hyps: [
+      { id: 'idv1', name: 'A/C feed ratio step', prior: .33, pred: [6.0, 5.6, -4.0, -3.5] },
+      { id: 'idv6', name: 'A feed loss', prior: .24, pred: [-9.5, 7.8, 0.5, 0.2] },
+      { id: 'idv7', name: 'C header pressure loss', prior: .17, pred: [0.8, 0.7, -2.1, 3.6] },
+      { id: 'idv2', name: 'B composition step', prior: .12 },
+      { id: 'idv8', name: 'A, B, C feed composition varies', prior: .09 },
+      { id: 'idv13', name: 'Reaction kinetics drift', prior: .05 }],
+    why: ['The A feed (xmeas_1) rose 6.3σ as its valve (xmv_3) opened 5.9σ, while the combined A and C feed (xmeas_4) fell 4.2σ: stream 4 is short of A and stream 1 is covering for it.',
+      'Recorded idv1 runs reproduce all four shifts to within 0.3σ.',
+      'An A feed loss (idv6) predicts the A feed falling, the opposite of what was seen.'],
+    todo: [['Sample stream 4 (A and C feed) and check its A/C ratio against specification', false]] },
+  { day: 'Wed 9 Dec', run: 12, fault: 6, truth: 'A feed loss', tau: .3,
+    abn: [['xmeas_1', -9.8], ['xmv_3', 7.6], ['xmeas_7', 5.4], ['xmeas_23', -6.9]],
+    hits: { rieth: 'A feed', fexp: 'A feed loss, stream 1', arca: 'reactor pressure', oper: 'A feed, pressure limit' },
+    man: ['Unit manual: feed system', 'Loss of the A feed drives its valve wide open with no answering rise in flow; reactor pressure climbs as A runs short in the reactor feed.'],
+    hyps: [
+      { id: 'idv6', name: 'A feed loss', prior: .36, pred: [-9.5, 7.8, 5.0, -6.6] },
+      { id: 'idv1', name: 'A/C feed ratio step', prior: .26, pred: [6.0, 5.6, 0.6, -1.1] },
+      { id: 'idv7', name: 'C header pressure loss', prior: .15, pred: [0.8, 0.7, 1.9, -0.9] },
+      { id: 'idv2', name: 'B composition step', prior: .1 },
+      { id: 'idv13', name: 'Reaction kinetics drift', prior: .08 },
+      { id: 'idv8', name: 'A, B, C feed composition varies', prior: .05 }],
+    why: ['The A feed (xmeas_1) fell 9.8σ even as its valve (xmv_3) opened 7.6σ: the valve is asking for flow the line cannot give.',
+      'Reactor pressure (xmeas_7) rose 5.4σ and A in the reactor feed (xmeas_23) fell 6.9σ, the downstream mark of an A shortage.',
+      'Recorded idv6 runs reproduce all four shifts to within 0.4σ; a feed ratio step (idv1) predicts the A feed rising instead.'],
+    todo: [['Check the A feed (stream 1) supply and its isolation valve', false],
+      ['Reduce production rate to keep reactor pressure below its limit until A feed is restored', true]] },
+  { day: 'Thu 10 Dec', run: 21, fault: 5, truth: 'condenser cooling water inlet temperature step', tau: .4,
+    abn: [['xmv_11', 9.1], ['xmeas_22', 4.4], ['xmeas_11', 3.3]],
+    hits: { fexp: 'condenser cooling water', cnn: 'condenser, inlet temperature', oper: 'separator temperature' },
+    man: ['Unit manual: separator condenser', 'A warmer condenser supply opens the condenser cooling valve and warms its return; the separator runs warm until the loop catches up.'],
+    hyps: [
+      { id: 'idv5', name: 'Condenser cooling water inlet temperature step', prior: .32, pred: [8.8, 4.1, 3.0] },
+      { id: 'idv12', name: 'Condenser cooling water inlet temperature varies', prior: .23, pred: [0.7, 0.5, 0.4] },
+      { id: 'idv15', name: 'Condenser cooling water valve sticking', prior: .18, pred: [1.0, 0.4, 0.2] },
+      { id: 'idv13', name: 'Reaction kinetics drift', prior: .11 },
+      { id: 'idv4', name: 'Reactor cooling water inlet temperature step', prior: .09 },
+      { id: 'idv10', name: 'C feed temperature varies', prior: .07 }],
+    why: ['The condenser cooling valve (xmv_11) opened 9.1σ and the condenser return (xmeas_22) ran 4.4σ hot, with the separator (xmeas_11) 3.3σ warm: the condenser is getting warmer water.',
+      'Recorded idv5 runs reproduce all three shifts to within 0.3σ.',
+      'A varying supply (idv12) or a sticking valve (idv15) barely moves the means; both sit more than 5σ off.'],
+    todo: [['Ask utilities to check the condenser cooling water supply temperature', false]] },
+  { day: 'Fri 11 Dec', run: 5, fault: 18, truth: null, tau: 1.1,
+    abn: [['xmeas_7', 4.6], ['xmeas_13', 4.2], ['xmv_11', -5.1], ['xmeas_22', -3.6]],
+    hits: { rieth: 'reactor pressure', arca: 'separator pressure' },
+    man: ['Unit manual: separator and compressor', 'Separator and reactor pressure rising together point to the recycle loop; check the compressor recycle and the purge before blaming a feed.'],
+    hyps: [
+      { id: 'idv7', name: 'C header pressure loss', prior: .21, pred: [1.8, 1.6, -0.6, -0.3] },
+      { id: 'idv5', name: 'Condenser cooling water inlet temperature step', prior: .19, pred: [0.9, 0.8, 8.8, 4.1] },
+      { id: 'idv12', name: 'Condenser cooling water inlet temperature varies', prior: .16, pred: [0.3, 0.2, 0.6, 0.4] },
+      { id: 'idv13', name: 'Reaction kinetics drift', prior: .14 },
+      { id: 'idv2', name: 'B composition step', prior: .11 },
+      { id: 'idv1', name: 'A/C feed ratio step', prior: .09 }],
+    why: ['Reactor (xmeas_7) and separator (xmeas_13) pressure rose 4.6σ and 4.2σ together while the condenser cooling valve (xmv_11) closed 5.1σ and its return (xmeas_22) cooled 3.6σ.',
+      'The closest candidate, C header pressure loss (idv7), gets the pressures moving the right way but predicts almost no condenser change: 3.4σ off, past the 3.0σ line.',
+      'The other two sit 4.6σ and 8.3σ off. The cause is outside the catalogue, so the report says so rather than borrow the nearest label.'],
+    todo: null },
+];
+
+// mismatch = root mean square of (predicted - observed) over the abnormal readings
+for (const r of ROWS) for (const h of r.hyps) if (h.pred) {
+  h.d = h.pred.map((p, i) => p - r.abn[i][1]);
+  h.mis = Math.round(Math.sqrt(h.d.reduce((s, x) => s + x * x, 0) / h.d.length) * 10) / 10;
+}
+
+const $ = s => document.querySelector(s);
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const runsEl = $('#runs'), tl = $('#tl'), hd = $('#hd'), veil = $('#veil'), al = $('#al'), cv = $('#trend'), cx = cv.getContext('2d');
+const stages = [0, 1, 2, 3, 4].map(k => $('#s' + k)), wires = [...document.querySelectorAll('.wire')];
+const ALL = [...Array(41)].map((_, i) => 'xmeas_' + (i + 1)).concat([...Array(11)].map((_, i) => 'xmv_' + (i + 1)));
+
+let cur = 0, t = 0, playing = false, fired = false, busy = false, gen = 0, last = 0, drawnT = -1, series = null, detectT = 9;
+let following = true, scrollTarget = null, lastSeen = null;
+
+const speed = () => +$('#speed').value * (reduce ? 8 : 1);
+const sleep = ms => new Promise(r => setTimeout(r, ms / speed()));
+const pad = n => String(n).padStart(2, '0');
+const fmt = h => { const m = Math.round(h * 60); return pad(Math.floor(m / 60)) + ':' + pad(m % 60); };
+const sg = v => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v).toFixed(1);
+const val = (id, z) => { const s = SENS[id]; return (s[2] + z * s[3]).toFixed(s[4]); };
+const row = () => ROWS[cur];
+const tested = r => r.hyps.slice(0, 3);
+const best = r => tested(r).slice().sort((a, b) => a.mis - b.mis);
+const col = id => getComputedStyle($('#c-' + id)).color;
+
+/* ---------- the lab crew ---------- */
+const CREW = {
+  ada: { skin: '#f2c7a5', hair: '#2b2118', style: 'bun', shirt: '#2350d8' },
+  ben: { skin: '#8d5a3b', hair: '#17110d', style: 'short', shirt: '#e8251a' },
+  cy: { skin: '#d9a477', hair: '#c9562b', style: 'curly', shirt: '#137a41' },
+  dee: { skin: '#f5d6bf', hair: '#e2b84f', style: 'long', shirt: '#ffc93c' },
+  eli: { skin: '#6b4430', hair: '#2e211a', style: 'curly', shirt: '#7a4cc2' },
+};
+const O = 'stroke="#1d2430" stroke-width="2" stroke-linejoin="round"';
+function hairBack(v) { return v.style === 'long' ? `<path d="M19 20 Q19 8 32 8 Q45 8 45 20 L47 44 L17 44 Z" fill="${v.hair}"/>` : ''; }
+function hairFront(v) {
+  if (v.style === 'curly') return [[21, 17], [25, 11], [32, 9], [39, 11], [43, 17]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="5.5" fill="${v.hair}"/>`).join('');
+  return `<path d="M20 21 Q19 8 32 8 Q45 8 44 21 Q40 14 32 14 Q24 14 20 21Z" fill="${v.hair}"/>` + (v.style === 'bun' ? `<circle cx="32" cy="6" r="5.5" fill="${v.hair}"/>` : '');
+}
+// facing the viewer
+function front(v) {
+  return `<svg class="sci" viewBox="0 0 64 100" aria-hidden="true"><ellipse cx="32" cy="96" rx="16" ry="3" class="shadow"/><g class="who">
+    <g class="lgL"><rect x="24" y="66" width="7" height="24" rx="3" fill="#2b3340"/><ellipse cx="26.5" cy="91" rx="5" ry="3" fill="#15181d"/></g>
+    <g class="lgR"><rect x="33" y="66" width="7" height="24" rx="3" fill="#2b3340"/><ellipse cx="37.5" cy="91" rx="5" ry="3" fill="#15181d"/></g>
+    ${hairBack(v)}
+    <path d="M17 44 Q17 36 26 35 L38 35 Q47 36 47 44 L48 72 L16 72 Z" fill="#fff" ${O}/>
+    <path d="M27 35 L32 45 L37 35 Z" fill="${v.shirt}"/><path d="M32 45 V71" stroke="#1d2430" stroke-width="1.5"/>
+    <rect x="36" y="51" width="7" height="6" rx="1" fill="none" stroke="#1d2430" stroke-width="1.3"/><path d="M38 51 v-3" stroke="${v.shirt}" stroke-width="2"/>
+    <g class="amL"><rect x="13" y="38" width="7" height="24" rx="3.5" fill="#fff" ${O}/><circle cx="16.5" cy="64" r="3.6" fill="${v.skin}"/></g>
+    <g class="amR"><rect x="44" y="38" width="7" height="24" rx="3.5" fill="#fff" ${O}/><circle cx="47.5" cy="64" r="3.6" fill="${v.skin}"/></g>
+    <g class="hd"><rect x="29" y="30" width="6" height="7" fill="${v.skin}"/><circle cx="32" cy="22" r="12" fill="${v.skin}"/>${hairFront(v)}
+      <circle cx="27" cy="23" r="4.2" fill="#e7f6ff" stroke="#1d2430" stroke-width="1.8"/><circle cx="37" cy="23" r="4.2" fill="#e7f6ff" stroke="#1d2430" stroke-width="1.8"/>
+      <path d="M31.2 23h1.6" stroke="#1d2430" stroke-width="1.8"/><circle cx="27.4" cy="23.4" r="1.5" fill="#1d2430"/><circle cx="37.4" cy="23.4" r="1.5" fill="#1d2430"/>
+      <path d="M28.5 29.5 Q32 32.5 35.5 29.5" fill="none" stroke="#1d2430" stroke-width="1.6" stroke-linecap="round"/></g>
+  </g></svg>`;
+}
+// in profile, facing right: used for running
+function side(v, carry) {
+  const back = v.style === 'bun' ? `<circle cx="22" cy="13" r="5" fill="${v.hair}"/>` : v.style === 'curly' ? `<circle cx="24" cy="12" r="5" fill="${v.hair}"/><circle cx="22" cy="20" r="5" fill="${v.hair}"/>` : v.style === 'long' ? `<path d="M22 16 L20 38 L30 36 Z" fill="${v.hair}"/>` : '';
+  const item = carry ? `<rect x="33" y="50" width="16" height="12" rx="1.5" fill="${carry}" stroke="#1d2430" stroke-width="1.5" transform="rotate(-8 41 56)"/>` : '';
+  return `<svg class="sci" viewBox="0 0 64 100" aria-hidden="true"><ellipse cx="32" cy="96" rx="13" ry="3" class="shadow"/><g class="who">
+    <g class="lgB"><rect x="27" y="64" width="7" height="25" rx="3" fill="#20262f"/><ellipse cx="33" cy="90" rx="6" ry="3" fill="#15181d"/></g>
+    <g class="lgF"><rect x="28" y="64" width="7" height="25" rx="3" fill="#2b3340"/><ellipse cx="34" cy="90" rx="6" ry="3" fill="#15181d"/></g>
+    <g class="amB"><rect x="27" y="38" width="7" height="22" rx="3.5" fill="#dfe4ea" ${O}/><circle cx="30.5" cy="62" r="3.4" fill="${v.skin}"/></g>
+    ${back}<path d="M21 44 Q21 36 29 35 L35 35 Q42 36 42 44 L43 72 L19 72 Z" fill="#fff" ${O}/>
+    <g class="amF"><rect x="29" y="38" width="7" height="22" rx="3.5" fill="#fff" ${O}/><circle cx="32.5" cy="62" r="3.4" fill="${v.skin}"/>${item}</g>
+    <g class="hd"><rect x="29" y="29" width="6" height="8" fill="${v.skin}"/><circle cx="33" cy="22" r="11.5" fill="${v.skin}"/>
+      <path d="M21.5 23 Q21 9 33 9 Q43 9 44 17 Q36 14 30 17 Q27 21 27 27 Q23 27 21.5 23Z" fill="${v.hair}"/>
+      <path d="M27 21 L37 21" stroke="#1d2430" stroke-width="1.6"/><circle cx="40" cy="22" r="3.8" fill="#e7f6ff" stroke="#1d2430" stroke-width="1.8"/><circle cx="40.8" cy="22.3" r="1.4" fill="#1d2430"/>
+      <path d="M38.5 28.5 Q41 30.5 43.5 28" fill="none" stroke="#1d2430" stroke-width="1.6" stroke-linecap="round"/></g>
+  </g></svg>`;
+}
+function actor(parent, v, leftCss, pose = 'idle-p', svg = front(v)) {
+  const a = document.createElement('div'); a.className = 'actor ' + pose; a.style.left = leftCss; a.innerHTML = svg;
+  parent.appendChild(a); return a;
+}
+function pose(a, p, v) { if (!a) return; a.innerHTML = front(v) + (a.querySelector('.bub')?.outerHTML || ''); a.className = 'actor ' + p; }
+function say(a, text) { if (!a) return; a.querySelector('.bub')?.remove(); const b = document.createElement('div'); b.className = 'bub'; b.textContent = text; a.appendChild(b); }
+// run in from the left edge of the scene to the actor's place, then face the viewer
+async function runIn(parent, v, leftCss, p, g, carry) {
+  const a = actor(parent, v, leftCss, 'run', side(v, carry));
+  const dx = a.offsetLeft + 80, dur = Math.max(500, dx * 3.2) / speed();
+  if (!reduce) { a.animate([{ transform: `translateX(${-dx}px)` }, { transform: 'translateX(0)' }], { duration: dur, easing: 'cubic-bezier(.3,.6,.4,1)', fill: 'backwards' }); await new Promise(r => setTimeout(r, dur)); }
+  if (g === gen) pose(a, p, v);
+  return a;
+}
+// a runner that keeps crossing its track until stopped
+function shuttle(track, v, carry) {
+  const a = actor(track, v, '36px', 'run shuttle', side(v, carry));
+  const w = Math.max(40, track.clientWidth - 72);
+  a.style.setProperty('--w', w + 'px'); a.style.setProperty('--dur', (w / 110 / speed()).toFixed(2) + 's');
+  return a;
+}
+function glyphs(desk, g) {
+  const G = ['{ }', '01', 'σ', '( )', 'Δ', '√', '=', '>>'];
+  const tick = () => {
+    if (g !== gen || !desk.isConnected || !desk.classList.contains('busy')) return;
+    if (!reduce) {
+      const s = document.createElement('span'); s.className = 'glyph'; s.textContent = G[Math.random() * G.length | 0];
+      s.style.left = `calc(50% + ${Math.round(Math.random() * 70 - 42)}px)`;
+      s.addEventListener('animationend', () => s.remove()); desk.appendChild(s);
+    }
+    setTimeout(tick, 260 / speed());
+  };
+  tick();
+}
+const LAPTOP = `<svg class="lap" viewBox="0 0 96 58" aria-hidden="true"><path d="M8 2 H88 Q92 2 92 6 V52 H4 V6 Q4 2 8 2Z" fill="#aab4c0" stroke="#1d2430" stroke-width="2.5"/>
+  <path d="M12 6 H50 L30 50 H8 V10 Q8 6 12 6Z" fill="#c4ccd5"/><path d="M42 20 h12 M44 20 v8 l-6 12 h20 l-6 -12 v-8" fill="#e7f6ff" stroke="#1d2430" stroke-width="2" stroke-linejoin="round"/>
+  <rect x="0" y="51" width="96" height="7" rx="3" fill="#7d8894" stroke="#1d2430" stroke-width="2"/></svg>`;
+const SHELF = `<svg class="shelf" style="left:2%" width="130" height="150" viewBox="0 0 130 150" aria-hidden="true"><rect x="3" y="3" width="124" height="144" rx="6" fill="#9a6a3e" stroke="#1d2430" stroke-width="3"/>
+  ${[0, 1, 2].map(r => `<rect x="10" y="${12 + r * 45}" width="110" height="38" fill="#6e4a2b"/>` + [0, 1, 2, 3, 4, 5, 6].map(i => `<rect x="${14 + i * 15}" y="${16 + r * 45 + (i % 3) * 3}" width="12" height="${34 - (i % 3) * 3}" rx="2" fill="${['#e8251a', '#ffc93c', '#2350d8', '#45d483', '#f4f6f8', '#7a4cc2', '#ff8278'][(i + r * 2) % 7]}" stroke="#1d2430" stroke-width="1.5"/>`).join('')).join('')}</svg>`;
+const WAVE_OK = 'M0 60 Q10 52 20 60 T40 60 T60 60 T80 60 T100 60 T120 60 T140 60', WAVE_BAD = 'M0 60 Q10 52 20 60 T40 60 T60 60 Q70 30 80 22 T100 18 T120 22 T140 18';
+let monActor = null;
+function monitorScene() {
+  const s = $('#mscene'); s.innerHTML = '';
+  s.insertAdjacentHTML('beforeend', `<div class="lamp" style="left:4%"></div><div class="scr" style="left:calc(4% + 40px)"><svg viewBox="0 0 140 86" preserveAspectRatio="none"><path class="wave" d="${WAVE_OK}"/></svg></div>`);
+  monActor = actor(s, CREW.ada, 'calc(4% + 250px)');
+  say(monActor, 'All readings normal');
+}
+
+/* ---------- following the investigation down the page ---------- */
+function aim(y) { if (!following) return; scrollTarget = Math.max(0, Math.min(y, document.documentElement.scrollHeight - innerHeight)); }
+function toStage(k) { aim(stages[k].getBoundingClientRect().top + scrollY - 16); }
+function follow(el) {
+  lastSeen = el; if (!following) return;
+  const r = el.getBoundingClientRect();
+  if (r.bottom > innerHeight - 30) aim(scrollY + Math.min(r.bottom - innerHeight + 70, r.top - 90));
+}
+function stopFollow() { if (!busy || !following) return; following = false; scrollTarget = null; $('#follow').hidden = false; }
+addEventListener('wheel', stopFollow, { passive: true });
+addEventListener('touchmove', stopFollow, { passive: true });
+addEventListener('keydown', e => { if (e.target === document.body && ['PageUp', 'PageDown', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(e.key)) stopFollow(); });
+$('#follow').addEventListener('click', () => { following = true; $('#follow').hidden = true; if (lastSeen) { const r = lastSeen.getBoundingClientRect(); aim(scrollY + r.bottom - innerHeight + 70); } });
+
+/* ---------- run picker ---------- */
+runsEl.insertAdjacentHTML('beforeend', ROWS.map((r, i) => `
+  <button class="run" data-i="${i}" aria-pressed="false">
+    <span class="l1"><span>${r.day}</span><span class="seen">investigated</span></span>
+    <span class="l2">Run ${r.run} · TEP fault ${r.fault}${r.truth ? '' : ', cause not published'}</span>
+    <span class="mini"><span class="g" style="flex:${ONSET}"></span><span class="r" style="flex:${H - ONSET}"></span></span>
+  </button>`).join(''));
+runsEl.addEventListener('click', e => { const b = e.target.closest('.run'); if (b) select(+b.dataset.i); });
+
+$('#track').innerHTML = `<span class="g" style="flex:${ONSET}"></span><span class="r" style="flex:${H - ONSET}"></span>`;
+$('#onlbl').style.left = (ONSET / H * 100) + '%';
+$('#ticks').innerHTML = [0, 8, 16, 24, 32, 40, 48].map(h => `<span>${h} h</span>`).join('');
+
+/* ---------- synthetic readings in sigma units ---------- */
+function rng(seed) { return () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let x = Math.imul(seed ^ seed >>> 15, 1 | seed); x = x + Math.imul(x ^ x >>> 7, 61 | x) ^ x; return ((x ^ x >>> 14) >>> 0) / 4294967296; }; }
+function makeSeries(r) {
+  const top = r.abn.slice().sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])).slice(0, 2);
+  const rand = rng(r.run * 977 + r.fault), n = Math.round(H / STEP) + 1;
+  const data = top.map(([, z]) => {
+    const a = new Float32Array(n); let e = 0;
+    for (let i = 0; i < n; i++) {
+      const g = (rand() + rand() + rand() - 1.5) * 1.4;
+      e = .7 * e + .45 * g;
+      const tt = i * STEP;
+      a[i] = e + (tt > ONSET ? z * (1 - Math.exp(-(tt - ONSET) / r.tau)) : 0);
+    }
+    return a;
+  });
+  // the alarm: first time after onset that the lead reading stays outside 3 sigma for two samples
+  let det = ONSET + 1;
+  for (let i = Math.ceil(ONSET / STEP) + 1; i < n; i++) if (Math.abs(data[0][i]) > 3 && Math.abs(data[0][i - 1]) > 3) { det = i * STEP; break; }
+  return { ids: top.map(x => x[0]), data, det };
+}
+
+/* ---------- player ---------- */
+function setPlaying(p) {
+  playing = p && t < H;
+  $('#pico').innerHTML = playing ? '<path d="M5 3h3.5v14H5zM11.5 3H15v14h-3.5z"/>' : '<path d="M5 3l12 7-12 7z"/>';
+  $('#play').setAttribute('aria-label', playing ? 'Pause' : 'Play');
+}
+function status(text, cls) { const s = $('#status'); s.textContent = text; s.className = cls || ''; }
+function ui() {
+  const w = tl.clientWidth, f = t / H;
+  hd.style.transform = `translateX(${f * w}px)`;
+  veil.style.transform = `scaleX(${1 - f})`;
+  $('#clock').textContent = fmt(t);
+  tl.setAttribute('aria-valuenow', t.toFixed(1));
+  tl.setAttribute('aria-valuetext', fmt(t));
+  if (t !== drawnT) draw();
+}
+function loop(now) {
+  const dt = Math.min(.1, (now - last) / 1000); last = now;
+  if (playing) {
+    t = Math.min(H, t + dt * (fired ? 3 : 1.4) * speed());
+    if (!fired && t >= detectT) { t = detectT; setPlaying(false); fire(); }
+    if (t >= H) setPlaying(false);
+    ui();
+  }
+  // eased scrolling toward the newest thing on screen; a hand on the wheel stops it
+  if (scrollTarget !== null && following) {
+    const y = scrollY, d = scrollTarget - y;
+    if (Math.abs(d) < 1.5 || reduce) { scrollTo(0, scrollTarget); scrollTarget = null; } else scrollTo(0, y + d * Math.min(.5, dt * 5));
+  }
+  requestAnimationFrame(loop);
+}
+function seek(nt) {
+  t = Math.max(0, Math.min(H, nt));
+  if (fired && t < detectT) { reset(); status('Normal operation. Press play to run into the fault.'); }
+  if (!fired && t >= detectT) { setPlaying(false); ui(); fire(); }
+  ui();
+}
+function select(i) {
+  cur = i;
+  runsEl.querySelectorAll('.run').forEach((b, j) => b.setAttribute('aria-pressed', j === i));
+  series = makeSeries(row()); detectT = series.det;
+  al.style.left = (detectT / H * 100) + '%';
+  t = 0; reset(); setPlaying(false); ui();
+  status('Normal operation. Press play, or click the timeline to jump ahead.');
+}
+function reset() {
+  gen++; fired = false; busy = false; following = true; scrollTarget = null; $('#follow').hidden = true;
+  al.classList.remove('on');
+  stages.forEach((s, k) => {
+    s.classList.remove('on', 'done'); s.querySelector('.pill').textContent = k ? 'waiting' : 'watching';
+    s.querySelector('.body').innerHTML = ''; if (k) s.querySelector('.scene').innerHTML = '';
+  });
+  wires.forEach(w => w.classList.remove('on'));
+  monitorScene();
+  $('#flowsub').textContent = 'Starts on its own when the alarm fires. The page follows along as it runs.';
+}
+
+let dragging = false;
+const fromX = e => { const b = tl.getBoundingClientRect(); return (e.clientX - b.left) / b.width * H; };
+tl.addEventListener('pointerdown', e => { dragging = true; tl.setPointerCapture(e.pointerId); seek(fromX(e)); });
+tl.addEventListener('pointermove', e => { if (dragging && !fired) { t = Math.max(0, Math.min(detectT - .01, fromX(e))); ui(); } });
+tl.addEventListener('pointerup', e => { if (dragging) { dragging = false; seek(fromX(e)); } });
+tl.addEventListener('keydown', e => {
+  const m = { ArrowRight: 1, ArrowLeft: -1, PageUp: 4, PageDown: -4 }[e.key];
+  if (m) { e.preventDefault(); seek(t + m); } else if (e.key === 'Home') { e.preventDefault(); seek(0); } else if (e.key === 'End') { e.preventDefault(); seek(H); }
+});
+$('#play').addEventListener('click', () => { if (t >= H) seek(0); setPlaying(!playing); });
+$('#restart').addEventListener('click', () => { select(cur); scrollTo({ top: 0, behavior: reduce ? 'auto' : 'smooth' }); });
+document.addEventListener('keydown', e => { if (e.key === ' ' && e.target === document.body) { e.preventDefault(); $('#play').click(); } });
+
+/* ---------- trend chart ---------- */
+function draw() {
+  drawnT = t;
+  const w = cv.clientWidth, h = cv.clientHeight, d = devicePixelRatio || 1;
+  if (!w || !h || !series) return;
+  if (cv.width !== Math.round(w * d) || cv.height !== Math.round(h * d)) { cv.width = Math.round(w * d); cv.height = Math.round(h * d); }
+  cx.setTransform(d, 0, 0, d, 0, 0); cx.clearRect(0, 0, w, h);
+  const ink = col('ink'), mut = col('mut'), red = col('red'), soft = col('soft');
+  const zs = row().abn.map(a => a[1]), hi = Math.max(4, ...zs.map(z => z + 1.5)), lo = Math.min(-4, ...zs.map(z => z - 1.5));
+  const pl = 40, pr = 8, pt = 8, pb = 8;
+  const X = tt => pl + tt / H * (w - pl - pr), Y = z => pt + (hi - z) / (hi - lo) * (h - pt - pb);
+  cx.fillStyle = soft; cx.fillRect(pl, Y(3), w - pl - pr, Y(-3) - Y(3));
+  cx.font = '17px "Atkinson Hyperlegible", Verdana, sans-serif'; cx.textBaseline = 'middle'; cx.fillStyle = mut; cx.textAlign = 'right';
+  for (const z of [-3, 0, 3]) cx.fillText((z > 0 ? '+' : z < 0 ? '−' : '') + Math.abs(z) + 'σ', pl - 6, Y(z));
+  cx.textAlign = 'left'; cx.fillText('normal band', pl + 6, Y(3) + 12);
+  const n = Math.floor(t / STEP);
+  series.data.forEach((a, k) => {
+    cx.strokeStyle = k ? ink : red; cx.lineWidth = k ? 1.5 : 2.2; cx.lineJoin = 'round'; cx.beginPath();
+    for (let i = 0; i <= n && i < a.length; i++) { const x = X(i * STEP), y = Y(a[i]); i ? cx.lineTo(x, y) : cx.moveTo(x, y); }
+    cx.stroke();
+  });
+  if (n > 8) {
+    const ends = series.data.map((a, k) => ({ k, y: Y(a[Math.min(n, a.length - 1)]), txt: series.ids[k] + ' ' + SENS[series.ids[k]][0].toLowerCase() }));
+    if (ends.length > 1 && Math.abs(ends[0].y - ends[1].y) < 20) { const m = (ends[0].y + ends[1].y) / 2, s = ends[0].y <= ends[1].y ? -1 : 1; ends[0].y = m + s * 10; ends[1].y = m - s * 10; }
+    cx.font = '700 17px "Atkinson Hyperlegible", Verdana, sans-serif';
+    for (const e of ends) {
+      const tw = cx.measureText(e.txt).width, x = X(t);
+      const lx = x + 8 + tw < w - pr ? x + 8 : x - 8 - tw;
+      cx.fillStyle = e.k ? ink : red; cx.fillText(e.txt, Math.max(pl + 4, lx), Math.max(pt + 9, Math.min(h - pb - 9, e.y)));
+    }
+  }
+  cx.strokeStyle = mut; cx.lineWidth = 1; cx.setLineDash([3, 4]); cx.beginPath(); cx.moveTo(X(t), pt); cx.lineTo(X(t), h - pb); cx.stroke(); cx.setLineDash([]);
+}
+const ro = new ResizeObserver(() => { drawnT = -1; ui(); });
+ro.observe(cv); ro.observe(tl);
+
+/* ---------- the investigation ---------- */
+const bodyOf = k => stages[k].querySelector('.body');
+const sceneOf = k => stages[k].querySelector('.scene');
+function add(parent, html, cls, tag = 'div') { const el = document.createElement(tag); el.className = (cls ? cls + ' ' : '') + 'in'; el.innerHTML = html; parent.appendChild(el); follow(el); return el; }
+function on(k) {
+  const s = stages[k];
+  if (k) wires[k - 1].classList.add('on');
+  s.classList.add('on'); s.querySelector('.pill').innerHTML = '<span class="spin"></span>running';
+  toStage(k);
+}
+function done(k) { stages[k].classList.add('done'); stages[k].querySelector('.pill').textContent = 'done ✓'; }
+function fill(el, f) { requestAnimationFrame(() => requestAnimationFrame(() => { el.style.transform = `scaleX(${Math.max(.01, Math.min(1, f))})`; })); }
+function chip(name) { const c = document.querySelector(`.chip[data-t="${name}"]`); if (c) c.classList.add('used'); }
+function typeInto(el, text, cps, g) {
+  return new Promise(res => {
+    let n = 0, prev = performance.now();
+    el.classList.add('caret');
+    const f = now => {
+      if (g !== gen) return res();
+      n += (now - prev) / 1000 * cps * speed(); prev = now;
+      el.textContent = text.slice(0, n | 0);
+      if (n >= text.length) { el.textContent = text; el.classList.remove('caret'); res(); } else requestAnimationFrame(f);
+    };
+    requestAnimationFrame(f);
+  });
+}
+function countUp(el, to, ms, g) {
+  return new Promise(res => {
+    const t0 = performance.now(), dur = ms / speed();
+    const f = now => {
+      if (g !== gen) return res();
+      const p = Math.min(1, (now - t0) / dur), e = 1 - (1 - p) ** 3;
+      el.textContent = (to * e).toFixed(1) + 'σ';
+      p < 1 ? requestAnimationFrame(f) : res();
+    };
+    requestAnimationFrame(f);
+  });
+}
+
+async function travel() {
+  if (reduce) return;
+  const a = hd.getBoundingClientRect(), b = stages[0].getBoundingClientRect();
+  const x0 = a.left + a.width / 2, y0 = a.top + a.height / 2, x1 = b.left + 40, y1 = Math.min(b.top + 30, innerHeight - 24);
+  const ring = document.createElement('div'); ring.className = 'ring'; document.body.appendChild(ring);
+  ring.animate([{ transform: `translate(${x0}px,${y0}px) scale(1)`, opacity: .9 }, { transform: `translate(${x0}px,${y0}px) scale(5)`, opacity: 0 }], { duration: 750, easing: 'ease-out', fill: 'forwards' });
+  setTimeout(() => ring.remove(), 800);
+  const p = document.createElement('div'); p.className = 'pulse'; document.body.appendChild(p);
+  const mx = x0 + (x1 - x0) * .35, my = y0 + (y1 - y0) * .7, dur = 900 / speed();
+  // wait on a timer, not on the animation: a stalled animation must not hold up the investigation
+  p.animate([
+    { transform: `translate(${x0}px,${y0}px) scale(.5)`, opacity: 1 },
+    { transform: `translate(${mx}px,${my}px) scale(1.25)`, opacity: 1, offset: .55 },
+    { transform: `translate(${x1}px,${y1}px) scale(.7)`, opacity: .2 }], { duration: dur, easing: 'cubic-bezier(.45,0,.25,1)', fill: 'forwards' });
+  await new Promise(r => setTimeout(r, dur));
+  p.remove();
+}
+
+function fire() {
+  if (fired) return;
+  fired = true; busy = true; following = true; al.classList.add('on');
+  const r = row();
+  status(`Alarm at ${fmt(detectT)}: ${r.abn.length} readings outside their normal band. Investigating.`, 'alarm');
+  $('#flowsub').textContent = `Run ${r.run}, alarm at ${fmt(detectT)}. Scroll anytime; the button at the bottom picks the story back up.`;
+  investigate(gen);
+}
+
+async function investigate(g) {
+  const r = row(), ok = () => g === gen, T = tested(r);
+  await travel(); if (!ok()) return;
+
+  /* monitor */
+  on(0);
+  $('#mscene .lamp').classList.add('on');
+  const scr = $('#mscene .scr'); scr.classList.add('bad'); scr.querySelector('.wave').setAttribute('d', WAVE_BAD);
+  pose(monActor, 'startle', CREW.ada); say(monActor, 'Alarm! Something moved.');
+  const mb = bodyOf(0);
+  const cols0 = add(mb, '<div class="col"></div><div class="col"></div>', 'cols');
+  const [L0, R0] = cols0.children;
+  add(L0, 'Comparing all 52 readings with their normal band of ±3σ.', 'line', 'p');
+  const dots = add(L0, ALL.map((id, i) => `<i style="--i:${i}" title="${id}"></i>`).join(''), 'dots');
+  add(L0, '<span>xmeas_1</span><span>xmv_11</span>', 'dl');
+  await sleep(300); if (!ok()) return;
+  dots.classList.add('scan');
+  await sleep(950); if (!ok()) return;
+  for (const [id] of r.abn) dots.children[ALL.indexOf(id)].classList.add('hot');
+  await sleep(400);
+  for (const [id, z] of r.abn) {
+    if (!ok()) return;
+    const s = SENS[id];
+    const el = add(R0, `<div class="a1"><span><code>${id}</code> ${s[0]}</span><b>${sg(z)}σ</b></div>
+      <div class="a2">normal ${val(id, 0)} ${s[1]} → now ${val(id, z)} ${s[1]}</div><div class="meter"><span class="f"></span></div>`, 'abn');
+    fill(el.querySelector('.f'), Math.abs(z) / 12);
+    await sleep(450);
+  }
+  if (!ok()) return;
+  add(L0, `${r.abn.length} of 52 readings are abnormal. The other ${52 - r.abn.length} are inside their band.`, 'sum', 'p');
+  pose(monActor, 'point', CREW.ada); say(monActor, `${r.abn.length} readings out. Calling the agent!`);
+  done(0); await sleep(800); if (!ok()) return;
+
+  /* agent: search and hypotheses */
+  on(1);
+  const sc1 = sceneOf(1);
+  sc1.insertAdjacentHTML('beforeend', SHELF + '<div class="board" id="wb"></div><div class="track" style="left:150px;right:250px"></div>');
+  const runner = shuttle(sc1.querySelector('.track'), CREW.ben, '#ffc93c');
+  say(runner, 'To the library!');
+  const b1 = bodyOf(1);
+  add(b1, `<p style="margin:0 0 8px;font-weight:700">Agent spawned with 5 tools</p><div class="chips">${['search_literature', 'propose_hypothesis', 'run_experiment', 'conclude', 'recommend_actions'].map(n => `<span class="chip" data-t="${n}">${n}</span>`).join('')}</div>`);
+  const cols1 = add(b1, '<div class="col"></div><div class="col"></div>', 'cols');
+  const [L1, R1] = cols1.children;
+  await sleep(800); if (!ok()) return;
+  chip('search_literature');
+  const sh = add(L1, '<span class="spin"></span><span>Searching sources…</span>', 'srch');
+  const docs = add(L1, '', 'docs');
+  let nhit = 0;
+  for (const [id, title, kind] of DOCS) {
+    const isMan = id === 'man', hit = isMan || r.hits[id];
+    const el = add(docs, `<span class="ic"><span class="spin"></span></span><div><div class="dt">${isMan ? r.man[0] : title}</div><div class="dm">${kind}, reading…</div></div>`, 'doc');
+    await sleep(520); if (!ok()) return;
+    el.classList.add(hit ? 'hit' : 'miss');
+    el.querySelector('.ic').textContent = hit ? '✓' : '–';
+    if (hit) el.querySelector('.dm').innerHTML = isMan ? `${kind}<q>${r.man[1]}</q>` : `${kind}, matched: ${hit}`;
+    else { el.querySelector('.dm').remove(); el.querySelector('.dt').textContent += ': no match'; }
+    if (hit) { nhit++; say(runner, `Found one! (${nhit})`); }
+    follow(el);
+  }
+  sh.innerHTML = `<span>Searched ${DOCS.length} sources, ${nhit} matched</span>`;
+  // the runner stops at the whiteboard to write up the causes
+  const track = sc1.querySelector('.track'), w = track.clientWidth - 72;
+  runner.className = 'actor'; runner.style.transform = `translateX(${w}px)`; pose(runner, 'point', CREW.ben); say(runner, 'Writing up causes…');
+  await sleep(450); if (!ok()) return;
+  chip('propose_hypothesis');
+  add(R1, 'Hypotheses, by literature prior', '', 'h4');
+  const hy = add(R1, '', 'hyps');
+  const hEls = [], wb = $('#wb');
+  for (const h of r.hyps) {
+    const el = add(hy, `<code>${h.id}</code><span class="nm">${h.name}</span><span class="pv">${h.prior.toFixed(2)}</span><div class="meter"><span class="f"></span></div>`, 'hyp');
+    hEls.push(el); fill(el.querySelector('.f'), h.prior / .4);
+    if (hEls.length <= 4) wb.insertAdjacentHTML('beforeend', `<p class="in">${h.id}?</p>`);
+    await sleep(330); if (!ok()) return;
+  }
+  await sleep(500); if (!ok()) return;
+  hEls.forEach((el, i) => el.classList.add(i < 3 ? 'pick' : 'drop'));
+  pose(runner, 'cheer', CREW.ben); say(runner, 'Top 3 to the sandboxes!');
+  add(R1, 'The top 3 go to the sandboxes. The other three are not tested.', 'line', 'p');
+  done(1); await sleep(900); if (!ok()) return;
+
+  /* sandboxes */
+  on(2); chip('run_experiment');
+  const b2 = bodyOf(2), sc2 = sceneOf(2);
+  sc2.style.height = '150px';
+  sc2.insertAdjacentHTML('beforeend', '<div class="track"></div>');
+  const fetcher = shuttle(sc2.querySelector('.track'), CREW.ada, '#f4f6f8');
+  say(fetcher, 'Fetching recorded runs!');
+  const grid = add(b2, '', 'boxes');
+  const crew = [CREW.cy, CREW.dee, CREW.eli];
+  const boxes = T.map((h, k) => add(grid, `<div class="desk"><div class="tbl"></div>${LAPTOP}</div>
+      <div class="term"><div class="tb"><span>sandbox-${k + 1} · ${h.id}</span><b>starting</b></div><pre class="code"></pre><pre class="out"></pre></div>`, 'box'));
+  const win = `("${fmt(detectT)}", "${fmt(detectT + 2)}")`;
+  await Promise.all(T.map(async (h, k) => {
+    const box = boxes[k], desk = box.querySelector('.desk'), code = box.querySelector('.code'), out = box.querySelector('.out'), st = box.querySelector('.tb b');
+    await sleep(k * 350); if (!ok()) return;
+    const sci = await runIn(desk, crew[k], '50%', 'type', g); if (!ok()) return;
+    say(sci, `Testing ${h.id}`);
+    desk.classList.add('busy'); glyphs(desk, g);
+    st.textContent = 'writing';
+    await typeInto(code, `from faultlab import tools\n\nalarm = tools.get_alarm()\nres = tools.run_experiment(\n    hypothesis="${h.id}",\n    window=${win},\n    readings=alarm.abnormal,\n)\nprint(res.table())`, 70 - k * 8, g);
+    if (!ok()) return;
+    st.textContent = 'running';
+    const lines = [
+      ['', `$ python sandbox_${k + 1}.py`],
+      ['dim', `replaying 20 recorded ${h.id} runs`],
+      ['dim', '(comparison, not a new simulation)'],
+      ['dim', 'reading     pred    obs     Δ'],
+      ...r.abn.map(([id, z], i) => ['', `${id.padEnd(9)} ${(sg(h.pred[i]) + 'σ').padStart(6)} ${(sg(z) + 'σ').padStart(6)}  ${Math.abs(h.d[i]).toFixed(1).padStart(4)}`]),
+      [h.mis < THR ? 'good' : 'bad', `mismatch ${h.mis.toFixed(1)}σ → ${h.mis < THR ? 'fits' : 'rejected'}`]];
+    for (const [c, txt] of lines) {
+      if (!ok()) return;
+      const s = document.createElement('span'); if (c) s.className = c; s.textContent = txt + '\n'; out.appendChild(s);
+      if (k === 0) follow(out);
+      await sleep(330 + k * 80);
+    }
+    desk.classList.remove('busy');
+    st.textContent = 'exit 0';
+    const fits = h.mis < THR;
+    pose(sci, fits ? 'cheer' : 'shrug', crew[k]); say(sci, fits ? 'It fits!' : `Nope, ${h.mis.toFixed(1)}σ off`);
+  }));
+  if (!ok()) return;
+  { const tr = sc2.querySelector('.track'); fetcher.className = 'actor'; fetcher.style.transform = `translateX(${(tr.clientWidth - 72) / 2}px)`; pose(fetcher, 'cheer', CREW.ada); say(fetcher, 'All three sandboxes done!'); }
+  done(2); await sleep(900); if (!ok()) return;
+
+  /* consolidate */
+  on(3);
+  const sc3 = sceneOf(3);
+  sc3.insertAdjacentHTML('beforeend', '<div class="board chalk" style="right:auto;left:calc(4% + 140px);width:290px"></div>');
+  const chalk = sc3.querySelector('.chalk');
+  const prof = await runIn(sc3, CREW.ben, 'calc(4% + 70px)', 'point', g); if (!ok()) return;
+  say(prof, 'Let me do the sums');
+  for (const s of ['Δ = predicted − observed', 'mismatch = √ mean Δ²', 'explains it if < 3σ']) { chalk.insertAdjacentHTML('beforeend', `<p class="in">${s}</p>`); await sleep(350); }
+  const b3 = bodyOf(3);
+  add(b3, 'mismatch = <code>√ mean (predicted − observed)²</code> over the abnormal readings, in σ of normal operation. Above <code>3.0σ</code> a hypothesis does not explain the data.', 'form', 'p');
+  const fits = [];
+  for (const h of T) {
+    if (!ok()) return;
+    const eq = `√((${h.d.map(x => Math.abs(x).toFixed(1) + '²').join(' + ')}) / ${h.d.length})`;
+    const el = add(b3, `<span class="fn"><code>${h.id}</code> ${h.name}</span><span class="fv">0.0σ</span><span class="eq">${eq}</span>
+      <div class="meter"><span class="f"></span><span class="thr" style="left:${THR / 10 * 100}%"></span></div><div class="thl"><span>0σ</span><span>3σ line</span><span>10σ</span></div>`, 'fit');
+    fits.push(el);
+    fill(el.querySelector('.f'), h.mis / 10);
+    await countUp(el.querySelector('.fv'), h.mis, 900, g); if (!ok()) return;
+    await sleep(300);
+  }
+  const ranked = best(r), b0 = ranked[0], fitsOk = b0.mis < THR;
+  fits[T.indexOf(b0)].classList.add(fitsOk ? 'best' : 'near');
+  chip('conclude');
+  add(b3, fitsOk ? `<code>${b0.id}</code> fits at ${b0.mis.toFixed(1)}σ. The next best, <code>${ranked[1].id}</code>, is ${ranked[1].mis.toFixed(1)}σ off.`
+    : `Nothing comes in under 3.0σ. The closest, <code>${b0.id}</code>, is ${b0.mis.toFixed(1)}σ off: not good enough to name.`, 'verdict', 'p');
+  pose(prof, fitsOk ? 'cheer' : 'shrug', CREW.ben); say(prof, fitsOk ? `${b0.id} wins!` : 'Nothing fits well enough');
+  done(3); await sleep(900); if (!ok()) return;
+
+  /* report */
+  on(4);
+  const sc4 = sceneOf(4);
+  const rep = await runIn(sc4, CREW.dee, '50%', fitsOk ? 'cheer' : 'think', g, '#f4f6f8'); if (!ok()) return;
+  say(rep, fitsOk ? 'Report ready!' : "We don't know yet, and we say so.");
+  const b4 = bodyOf(4);
+  const card = add(b4, `<div class="col"><p class="k">${fitsOk ? 'Label' : 'Label: abstain'}</p><h3 class="lab">${fitsOk ? b0.name : 'No known mechanism fits'}</h3>
+    <p class="k">${fitsOk ? `${b0.id} · mismatch ${b0.mis.toFixed(1)}σ · next best ${ranked[1].mis.toFixed(1)}σ` : `closest ${b0.id} at ${b0.mis.toFixed(1)}σ, threshold 3.0σ`}</p>
+    <h4 style="margin-top:10px">Why</h4><ol></ol></div><div class="col side"></div>`, 'rep' + (fitsOk ? '' : ' abstain'));
+  const ol = card.querySelector('ol'), sideCol = card.querySelector('.side');
+  for (const w of r.why) { await sleep(500); if (!ok()) return; const li = document.createElement('li'); li.className = 'in'; li.textContent = w; ol.appendChild(li); follow(li); }
+  await sleep(450); if (!ok()) return;
+  if (r.todo && fitsOk) {
+    chip('recommend_actions');
+    sideCol.insertAdjacentHTML('beforeend', '<h4 class="in">What to do</h4><ul class="todo"></ul>');
+    const ul = sideCol.querySelector('.todo');
+    for (const [a, plant] of r.todo) {
+      const li = document.createElement('li'); li.className = 'in';
+      li.innerHTML = `<span></span><span class="tag${plant ? ' plant' : ''}">${plant ? 'changes the plant, needs operator approval' : 'a check, no plant change'}</span>`;
+      li.firstChild.textContent = a; ul.appendChild(li); follow(li);
+      await sleep(450); if (!ok()) return;
+    }
+  } else {
+    sideCol.insertAdjacentHTML('beforeend', '<p class="nofix in">No documented fix for this label, so the report gives the label and the reasons only.</p>');
+  }
+  await sleep(400); if (!ok()) return;
+  const key = document.createElement('p'); key.className = 'key in';
+  key.textContent = r.truth ? `Answer key: TEP fault ${r.fault}, ${r.truth}. ${fitsOk && b0.id === 'idv' + r.fault ? 'Correct.' : 'Missed.'}`
+    : `Answer key: TEP fault ${r.fault}, whose cause was never published. Abstaining is the right answer.`;
+  sideCol.appendChild(key); follow(card);
+  done(4); busy = false; $('#follow').hidden = true;
+  runsEl.children[cur + 1].classList.add('did');
+  status(`Report ready for run ${r.run}. Press play to watch the rest of the day.`, 'done');
+}
+
+select(0);
+requestAnimationFrame(n => { last = n; requestAnimationFrame(loop); });
+}
+</script>
+</body>
+</html>
