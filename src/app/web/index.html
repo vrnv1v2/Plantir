@@ -1,0 +1,561 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FaultLab: abnormal situation investigation</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --card: #ffffff; --ink: #1d2430; --muted: #5d6675; --line: #e3e6eb;
+    --accent: #2f5fd0; --good: #1f8a4c; --bad: #c0392b; --warn: #b7791f; --na: #8a93a3;
+    --c0: #1d2430; --c1: #2f5fd0; --c2: #d9822b; --c3: #8e44ad;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+         color: var(--ink); background: var(--bg); }
+  header { padding: 14px 24px; background: var(--card); border-bottom: 1px solid var(--line);
+           display: flex; align-items: baseline; gap: 16px; flex-wrap: wrap; }
+  header h1 { font-size: 19px; margin: 0; }
+  header .sub { color: var(--muted); font-size: 14px; }
+  .layout { display: grid; grid-template-columns: 290px 1fr; gap: 20px; padding: 20px 24px; }
+  @media (max-width: 960px) { .layout { grid-template-columns: 1fr; } }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; }
+  .card + .card { margin-top: 16px; }
+  h2 { font-size: 16px; margin: 0 0 10px; }
+  h2 .n { display: inline-block; width: 22px; height: 22px; line-height: 22px; text-align: center;
+          border-radius: 50%; background: var(--accent); color: #fff; font-size: 12px; margin-right: 8px; }
+  label { display: block; font-size: 13px; color: var(--muted); margin: 12px 0 4px; }
+  select, input[type=number] { width: 100%; padding: 7px 8px; border: 1px solid var(--line);
+                               border-radius: 6px; font: inherit; background: #fff; }
+  .radio { display: flex; flex-direction: column; gap: 4px; }
+  .radio label { margin: 0; color: var(--ink); font-size: 14px; display: flex; gap: 6px; align-items: center; }
+  button { font: inherit; border: 0; border-radius: 6px; padding: 9px 14px; cursor: pointer; }
+  button.primary { background: var(--accent); color: #fff; width: 100%; margin-top: 16px; font-weight: 600; }
+  button.primary:disabled { opacity: .5; cursor: wait; }
+  button.approve { background: var(--good); color: #fff; }
+  button.approve:disabled { background: var(--na); cursor: default; }
+  button.ghost { background: transparent; border: 1px solid var(--line); }
+  .banner { border-left: 4px solid var(--accent); background: #eef3ff; padding: 10px 14px; border-radius: 6px;
+            font-size: 14px; margin-bottom: 16px; }
+  .banner.recorded { border-color: var(--warn); background: #fff7e8; }
+  .banner.urgent { border-color: var(--bad); background: #fdecec; font-size: 15px; }
+  .banner.calm { border-color: var(--good); background: #eef8f0; }
+  .live { display: grid; grid-template-columns: 1.3fr 1fr; gap: 16px; }
+  @media (max-width: 1100px) { .live { grid-template-columns: 1fr; } }
+  .timeline { list-style: none; margin: 0; padding: 0; max-height: 460px; overflow-y: auto; }
+  .timeline li { display: grid; grid-template-columns: 26px 1fr; gap: 8px; padding: 8px 0;
+                 border-bottom: 1px dashed var(--line); animation: fade .35s ease; }
+  .timeline li:last-child { border-bottom: 0; }
+  .timeline .icon { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center;
+                    font-size: 12px; color: #fff; background: var(--na); margin-top: 2px; }
+  .timeline .t { font-weight: 600; }
+  .timeline .d { color: var(--muted); font-size: 13.5px; }
+  .k-alarm .icon { background: var(--bad); } .k-physics .icon, .k-screen .icon { background: var(--warn); }
+  .k-propose .icon, .k-read .icon { background: var(--accent); } .k-experiment .icon { background: var(--c3); }
+  .k-conclude .icon, .k-done .icon { background: var(--good); } .k-refused .icon, .k-error .icon { background: var(--bad); }
+  @keyframes fade { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+  .bar { margin: 8px 0; }
+  .bar .row { display: flex; justify-content: space-between; font-size: 14px; }
+  .bar .track { height: 10px; background: #edf0f4; border-radius: 5px; overflow: hidden; }
+  .bar .fill { height: 100%; background: var(--accent); border-radius: 5px; transition: width .5s ease; }
+  .bar.leader .fill { background: var(--good); }
+  .empty { color: var(--muted); font-size: 14px; }
+  table { border-collapse: collapse; width: 100%; font-size: 14px; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 500; }
+  .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  @media (max-width: 1100px) { .grid3 { grid-template-columns: repeat(2, 1fr); } }
+  .chart { border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px 2px; background: #fff; }
+  .chart .title { font-size: 13px; font-weight: 600; }
+  .chart svg { width: 100%; height: auto; display: block; }
+  .legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 13px; margin: 6px 0 10px; }
+  .legend span::before { content: ""; display: inline-block; width: 14px; height: 3px; margin-right: 6px;
+                         vertical-align: middle; background: var(--sw); }
+  .check { padding: 8px 0; border-bottom: 1px solid var(--line); }
+  .check:last-child { border-bottom: 0; }
+  .pill { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 12px; font-weight: 600; color: #fff; }
+  .pill.pass { background: var(--good); } .pill.fail { background: var(--bad); } .pill.na { background: var(--na); }
+  .pill.ruled { background: var(--bad); } .pill.untested { background: var(--na); }
+  .pill.noplant { background: var(--accent); } .pill.needs { background: var(--warn); }
+  .cause { display: grid; grid-template-columns: 1.3fr 1fr; gap: 14px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+  .cause:last-child { border-bottom: 0; }
+  .muted { color: var(--muted); font-size: 13.5px; }
+  .verdict { padding: 12px 14px; border-radius: 8px; font-size: 16px; margin-bottom: 10px; }
+  .verdict.ok { background: #e8f6ee; border: 1px solid #bfe3cd; }
+  .verdict.no { background: #fff4e5; border: 1px solid #f2d3a2; }
+  blockquote { margin: 6px 0 10px; padding: 6px 12px; border-left: 3px solid var(--line); color: var(--muted); font-size: 13.5px; }
+  .action { display: flex; justify-content: space-between; align-items: center; gap: 12px;
+            border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin: 8px 0; }
+  .pred { flex: 0 1 400px; font-size: 13px; border-left: 3px solid var(--c1); padding-left: 10px; }
+  .pred .chart svg { max-height: 120px; }
+  .guess { font-size: 14px; border-left: 3px solid var(--warn); padding-left: 10px; margin-top: 12px; }
+  pre { font-size: 12px; overflow-x: auto; background: #f3f5f8; padding: 10px; border-radius: 6px; }
+  details summary { cursor: pointer; font-weight: 600; }
+  a { color: var(--accent); }
+  .hidden { display: none; }
+  .tool { display: inline-block; font: 12px ui-monospace, Consolas, monospace; background: #eef1f6; color: var(--ink);
+          border-radius: 4px; padding: 0 6px; margin-right: 6px; }
+  .tool.code { background: #f3f0e6; }
+  .why { font-size: 13.5px; font-style: italic; color: var(--ink); margin: 2px 0; }
+  .why::before { content: "Model: "; font-style: normal; color: var(--muted); }
+  .timeline li.k-refused { background: #fdf0ef; border-left: 3px solid var(--bad); padding-left: 6px; }
+  .timeline li.k-refused .t { color: var(--bad); }
+  .timeline li.k-fallback { background: #fff4e5; border-left: 3px solid var(--warn); padding-left: 6px; }
+  .k-fallback .icon { background: var(--warn); } .k-unknown .icon { background: var(--warn); }
+  .vs { display: grid; grid-template-columns: 1fr 1.6fr; gap: 16px; }
+  @media (max-width: 1000px) { .vs { grid-template-columns: 1fr; } }
+  .side { border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; position: relative; }
+  .side h3 { margin: 0 0 8px; font-size: 15px; }
+  .side.right { border-color: #bfe3cd; background: #f3fbf6; } .side.wrong { border-color: #efb7b0; background: #fdf3f2; }
+  .mark { position: absolute; top: 10px; right: 12px; font-weight: 700; }
+  .side.right .mark { color: var(--good); } .side.wrong .mark { color: var(--bad); }
+  .held { color: var(--good); font-weight: 600; } .failed { color: var(--bad); font-weight: 600; }
+  .start { border-left: 3px solid var(--accent); background: #eef3ff; padding: 8px 12px; border-radius: 6px; margin-top: 10px; }
+  .weak { color: var(--warn); font-weight: 700; }
+</style>
+</head>
+<body>
+<header>
+  <h1>FaultLab</h1>
+  <span class="sub">Why did the plant leave normal operation? Causes from the literature, each tested by experiment.</span>
+</header>
+
+<div class="layout">
+  <!-- ------------------------------------------------------------ controls -->
+  <aside>
+    <div class="card">
+      <h2>Case</h2>
+      <label>Plant</label>
+      <div class="radio" id="plants"></div>
+      <label>What to investigate</label>
+      <div class="radio">
+        <label><input type="radio" name="mode" value="demo" checked> Demo cases (answer hidden)</label>
+        <label><input type="radio" name="mode" value="pick"> Pick a fault</label>
+        <label><input type="radio" name="mode" value="random"> Random unknown case (answer hidden)</label>
+      </div>
+      <div id="demoBox">
+        <label for="demo">Demo cases</label>
+        <select id="demo"></select>
+        <p class="muted" id="demoExpect" style="margin:6px 0 0"></p>
+      </div>
+      <div id="pickBox" class="hidden">
+        <label for="fault">Fault</label>
+        <select id="fault"></select>
+        <label for="run" id="runLabel">Recorded run</label>
+        <select id="run"></select>
+        <input type="number" id="seed" min="0" max="9999" value="99" class="hidden">
+      </div>
+      <label>Who runs the investigation</label>
+      <div class="radio" id="engines">
+        <label><input type="radio" name="engine" value="agent"> Agent (LLM)</label>
+        <label><input type="radio" name="engine" value="scripted"> Scripted</label>
+      </div>
+      <p class="muted" id="engineNote" style="margin:6px 0 0"></p>
+      <label for="speed">Replay speed</label>
+      <select id="speed">
+        <option value="1100">Slow: one step at a time</option>
+        <option value="500" selected>Normal</option>
+        <option value="0">Instant</option>
+      </select>
+      <button class="primary" id="go">Run investigation</button>
+      <p class="muted" style="margin:10px 0 0">Nothing is sent to a plant. In Agent mode the model only chooses
+        the next step; code runs every tool and makes every numerical call.</p>
+    </div>
+  </aside>
+
+  <!-- ---------------------------------------------------------------- main -->
+  <main>
+    <div class="banner urgent hidden" id="urgent"></div>
+    <div class="banner" id="banner"></div>
+    <div id="caseLine" class="muted" style="margin:-6px 0 12px"></div>
+
+    <div class="live">
+      <div class="card">
+        <h2>What FaultLab is doing</h2>
+        <ul class="timeline" id="timeline"><li class="empty" style="display:block">Choose a case and press Run investigation.</li></ul>
+      </div>
+      <div class="card">
+        <h2>How likely each cause is</h2>
+        <div id="belief"><p class="empty">Probabilities appear once the first experiment has run.</p></div>
+        <p class="muted" id="beliefNote"></p>
+      </div>
+    </div>
+
+    <div id="results" class="hidden">
+      <div class="banner recorded hidden" id="fallbackBanner" style="margin-top:16px"></div>
+      <div class="card" style="margin-top:16px"><h2>Verdict: classifier vs FaultLab</h2>
+        <div class="vs" id="vs"></div>
+        <div id="revealBox" class="hidden" style="margin-top:12px">
+          <button class="ghost" id="reveal">Reveal the true cause</button> <span id="revealed"></span>
+        </div>
+      </div>
+      <div class="card"><h2><span class="n">1</span>Alarm</h2><div id="alarm"></div></div>
+      <div class="card"><h2><span class="n">2</span>Trends</h2>
+        <p class="muted">The readings that set off the alarm. Red dashed line: when the alarm fired. Shaded: the evidence
+          window, the hour around the alarm (5 samples before, 14 after) that every method judges.</p>
+        <div class="grid3" id="trends"></div></div>
+      <div class="card"><h2><span class="n">3</span>Physics checks</h2><div id="checks"></div></div>
+      <div class="card"><h2><span class="n">4</span>Possible causes</h2><div id="causes"></div></div>
+      <div class="card"><h2><span class="n">5</span>Evidence</h2><div id="evidence"></div></div>
+      <div class="card"><h2><span class="n">6</span>Conclusion</h2><div id="conclusion"></div></div>
+      <div class="card"><h2><span class="n">7</span>Recommended actions</h2><div id="actions"></div></div>
+      <div class="card">
+        <details><summary>Audit log: every tool call</summary><pre id="audit"></pre></details>
+      </div>
+    </div>
+  </main>
+</div>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const pct = (p) => `${Math.round(p * 100)}%`;
+const ICON = {setup:"…", alarm:"!", physics:"⚖", read:"📖", propose:"?", screen:"✕", experiment:"⚗",
+              design:"⇄", limit:"⏱", whatif:"↻", health:"♥", guess:"?", conclude:"✓", actions:"→", done:"✓", refused:"✕", error:"✕",
+              unknown:"∅", fallback:"↺"};
+
+let OPTIONS = null, JOB = null, queue = [], shown = 0, finished = false, ticking = false;
+
+// ----------------------------------------------------------------- controls
+async function init() {
+  OPTIONS = await (await fetch("/api/options")).json();
+  $("plants").innerHTML = OPTIONS.plants.map((p, i) =>
+    `<label><input type="radio" name="plant" value="${p.id}" ${i === 0 ? "checked" : ""}> ${esc(p.name)}</label>`).join("");
+  document.querySelectorAll("input[name=plant]").forEach((r) => r.addEventListener("change", fillCase));
+  $("demo").innerHTML = OPTIONS.demos.map((d) => `<option value="${esc(d.id)}">${esc(d.label)}</option>`).join("");
+  const expect = () => { const d = OPTIONS.demos.find((x) => x.id === $("demo").value);
+                         $("demoExpect").textContent = d ? `The right answer: ${d.expect}.` : ""; };
+  $("demo").addEventListener("change", expect); expect();
+  document.querySelectorAll("input[name=mode]").forEach((r) => r.addEventListener("change", () => {
+    $("pickBox").classList.toggle("hidden", mode() !== "pick");
+    $("demoBox").classList.toggle("hidden", mode() !== "demo");
+  }));
+  const m = OPTIONS.modes || {default: "scripted", agent_available: false, note: ""};
+  document.querySelector(`input[name=engine][value=${m.default}]`).checked = true;
+  $("engineNote").textContent = m.note;
+  $("go").addEventListener("click", start);
+  $("reveal").addEventListener("click", reveal);
+  fillCase();
+}
+const plant = () => document.querySelector("input[name=plant]:checked").value;
+const mode = () => document.querySelector("input[name=mode]:checked").value;
+const engine = () => document.querySelector("input[name=engine]:checked").value;
+const plantOpt = () => OPTIONS.plants.find((p) => p.id === plant());
+
+function fillCase() {
+  const p = plantOpt();
+  $("fault").innerHTML = p.faults.map((f) => `<option value="${f.id}">${esc(f.label)}</option>`).join("");
+  const tep = p.id === "tep";
+  $("run").classList.toggle("hidden", !tep);
+  $("seed").classList.toggle("hidden", tep);
+  $("runLabel").textContent = tep ? "Recorded run" : "Noise seed";
+  if (tep) $("run").innerHTML = p.runs.map((r) => `<option>${r}</option>`).join("");
+  setBanner(tep);
+}
+
+function setBanner(recorded) {
+  const b = $("banner");
+  b.classList.toggle("recorded", recorded);
+  b.innerHTML = recorded
+    ? "<b>Data:</b> Tennessee Eastman process, recorded runs (Rieth et al. 2017). " +
+      "<b>Backend: recorded.</b> Each experiment compares what happened with recorded runs of that fault. Nothing is re-simulated."
+    : "<b>Data:</b> local reactor unit simulator. <b>Backend: simulated.</b> Each experiment is a fresh simulation of the suspected cause.";
+}
+
+// --------------------------------------------------------------------- run
+async function start() {
+  const body = mode() === "demo" ? {demo: $("demo").value, hidden: true}
+                                 : {plant: plant(), hidden: mode() === "random"};
+  body.mode = engine();
+  if (!body.hidden) {
+    body.fault = $("fault").value;
+    body.run = Number(plant() === "tep" ? $("run").value : $("seed").value);
+  }
+  $("go").disabled = true;
+  $("timeline").innerHTML = ""; $("belief").innerHTML = '<p class="empty">Probabilities appear once the first experiment has run.</p>';
+  $("beliefNote").textContent = ""; $("results").classList.add("hidden"); $("revealed").textContent = "";
+  document.querySelectorAll(".side").forEach((x) => x.classList.remove("right", "wrong"));
+  $("caseLine").textContent = body.demo ? `${$("demo").selectedOptions[0].text}: the true cause is hidden until you reveal it.` :
+    body.hidden ? "Random case: the true cause is hidden until you reveal it." :
+    `Case: ${$("fault").selectedOptions[0].text}, ${plant() === "tep" ? "recorded run" : "noise seed"} ${body.run}`;
+  setBanner(plant() === "tep");
+  $("urgent").classList.add("hidden");
+  queue = []; shown = 0; finished = false;
+  const res = await fetch("/api/run", {method: "POST", body: JSON.stringify(body)});
+  const data = await res.json();
+  if (!res.ok) { addEvent({kind: "error", title: "Could not start", detail: data.error}); $("go").disabled = false; return; }
+  JOB = data.job;
+  poll(); tick();
+}
+
+async function poll() {
+  const r = await (await fetch(`/api/events?job=${JOB}&since=${shown + queue.length}`)).json();
+  queue.push(...r.events);
+  if (r.status === "running") setTimeout(poll, 250); else finished = true;
+}
+
+// Show one step at a time, at a speed a person can follow.
+function tick() {
+  if (queue.length) {
+    const ev = queue.shift(); shown++;
+    addEvent(ev);
+    if (ev.belief) drawBelief(ev.belief, ev);
+    if (ev.kind === "limit") showUrgent(ev.urgent, ev.at);
+    if (ev.kind === "error") { $("go").disabled = false; return; }
+  } else if (finished) { return loadResult(); }
+  setTimeout(tick, queue.length ? Number($("speed").value) : 150);
+}
+
+function addEvent(ev) {
+  const li = document.createElement("li");
+  li.className = `k-${ev.kind}`;
+  const chip = ev.tool ? `<span class="tool ${ev.by === "code" ? "code" : ""}" title="${ev.by === "code" ? "run by the system" : "chosen by the model"}">${esc(ev.tool)}</span>` : "";
+  li.innerHTML = `<span class="icon">${ICON[ev.kind] || "•"}</span>
+    <div><div class="t">${chip}${esc(ev.title)}</div>${ev.reason ? `<div class="why">${esc(ev.reason)}</div>` : ""}
+    ${ev.detail ? `<div class="d">${esc(ev.detail)}</div>` : ""}</div>`;
+  $("timeline").appendChild(li);
+  $("timeline").scrollTop = $("timeline").scrollHeight;
+}
+
+function drawBelief(belief, ev) {
+  if (!belief.length) return;
+  $("belief").innerHTML = belief.map((b, i) => `
+    <div class="bar ${i === 0 ? "leader" : ""}"><div class="row"><span>${esc(b.label)}</span><b>${pct(b.p)}</b></div>
+    <div class="track"><div class="fill" style="width:${(b.p * 100).toFixed(1)}%"></div></div></div>`).join("");
+  if (ev.kind === "experiment") $("beliefNote").textContent = `Updated after: ${ev.title}`;
+}
+
+async function loadResult() {
+  const r = await fetch(`/api/result?job=${JOB}`);
+  if (!r.ok) { $("go").disabled = false; return; }
+  render(await r.json());
+  $("go").disabled = false;
+}
+
+// ------------------------------------------------------------------ charts
+function lineChart({title, unit, series, marker, band, height = 170}) {
+  const W = 360, H = height, L = 44, R = 8, T = 8, B = 24;
+  const pts = series.flatMap((s) => s.t.map((t, i) => [t, s.y[i]]).filter((p) => p[1] !== null));
+  if (!pts.length) return `<div class="chart"><div class="title">${esc(title)}</div><p class="empty">No data</p></div>`;
+  let [x0, x1] = [Math.min(...pts.map((p) => p[0])), Math.max(...pts.map((p) => p[0]))];
+  let [y0, y1] = [Math.min(...pts.map((p) => p[1])), Math.max(...pts.map((p) => p[1]))];
+  if (y1 === y0) { y0 -= 1; y1 += 1; }
+  const pad = (y1 - y0) * 0.08; y0 -= pad; y1 += pad;
+  const X = (x) => L + (x - x0) / (x1 - x0 || 1) * (W - L - R);
+  const Y = (y) => T + (1 - (y - y0) / (y1 - y0)) * (H - T - B);
+  const fmt = (v) => Math.abs(v) >= 100 ? v.toFixed(0) : Math.abs(v) >= 1 ? v.toFixed(1) : v.toPrecision(2);
+  let svg = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(title)}">`;
+  for (const f of [0, 0.5, 1]) {
+    const yv = y0 + f * (y1 - y0);
+    svg += `<line x1="${L}" x2="${W - R}" y1="${Y(yv)}" y2="${Y(yv)}" stroke="#eef0f3"/>` +
+           `<text x="${L - 4}" y="${Y(yv) + 4}" font-size="10" text-anchor="end" fill="#5d6675">${fmt(yv)}</text>`;
+  }
+  for (const f of [0, 0.5, 1]) {
+    const xv = x0 + f * (x1 - x0);
+    svg += `<text x="${X(xv)}" y="${H - 6}" font-size="10" text-anchor="middle" fill="#5d6675">${xv.toFixed(0)} h</text>`;
+  }
+  // The evidence window: the hour every method judged.
+  if (band && band.end >= x0 && band.start <= x1) {
+    const a = X(Math.max(band.start, x0)), b = X(Math.min(band.end, x1));
+    svg += `<rect x="${a}" y="${T}" width="${Math.max(b - a, 1.5)}" height="${H - T - B}" fill="#f4b400" fill-opacity="0.18"><title>Evidence window</title></rect>`;
+  }
+  if (marker !== undefined && marker >= x0 && marker <= x1)
+    svg += `<line x1="${X(marker)}" x2="${X(marker)}" y1="${T}" y2="${H - B}" stroke="#c0392b" stroke-dasharray="4 3"/>`;
+  for (const s of series) {
+    const d = s.t.map((t, i) => s.y[i] === null ? null : `${X(t).toFixed(1)},${Y(s.y[i]).toFixed(1)}`)
+                 .filter(Boolean).join(" ");
+    svg += `<polyline fill="none" stroke="${s.color}" stroke-width="${s.width || 1.2}" points="${d}"/>`;
+  }
+  svg += "</svg>";
+  return `<div class="chart"><div class="title">${esc(title)} <span class="muted">${esc(unit)}</span></div>${svg}</div>`;
+}
+
+// ------------------------------------------------------------------ render
+function render(R) {
+  $("results").classList.remove("hidden");
+  setBanner(R.recorded);
+  $("fallbackBanner").classList.toggle("hidden", !R.fallback);
+  if (R.fallback) $("fallbackBanner").innerHTML = `<b>${esc(R.fallback_title)}.</b> <span class="muted">Why: ${esc(R.fallback)}.</span>`;
+  renderVs(R);
+
+  // 1. alarm
+  const a = R.alarm;
+  $("alarm").innerHTML = (a.fired
+    ? `<p><b>The plant left normal operation ${a.onset.toFixed(1)} hours into this record.</b> These readings contributed most:</p>`
+    : `<p><b>No alarm fired.</b> The readings stayed inside normal operation. FaultLab investigated from ${a.onset.toFixed(1)} h anyway, but an operator would normally see nothing here.</p>`) +
+    (a.top.length ? `<table><tr><th>Reading</th><th>Plant area</th><th>Share of the alarm</th></tr>` +
+      a.top.map((t) => `<tr><td>${esc(t.name)}</td><td>${esc(t.area)}</td><td>${pct(t.share)}</td></tr>`).join("") + "</table>" : "");
+
+  // 2. trends
+  $("trends").innerHTML = R.trends.map((t) =>
+    lineChart({title: t.name, unit: t.unit, marker: a.onset, band: R.window, series: [{t: t.t, y: t.y, color: "var(--c0)", width: 1}]})).join("");
+
+  // 3. physics
+  const status = {consistent: ["pass", "pass"], inconsistent: ["fail", "fail"], inconclusive: ["na", "not applicable"]};
+  $("checks").innerHTML = R.checks.length ? R.checks.map((c) =>
+    `<div class="check"><span class="pill ${status[c.status][0]}">${status[c.status][1]}</span>
+     <b>${esc(c.name)}</b><div class="muted">${esc(c.message)}</div></div>`).join("")
+    : '<p class="empty">No physics checks are defined for this plant.</p>';
+
+  // 4. causes
+  $("causes").innerHTML = '<p class="muted">Literature support: how strongly the documents about each cause talk about ' +
+    'the readings that moved. The best-supported causes are tested first.</p>' +
+    R.hypotheses.map((h) => {
+      let right;
+      if (h.ruled_out) right = `<span class="pill ruled">ruled out by physics</span><div class="muted">${esc(h.ruled_out)}</div>`;
+      else if (h.distance === null) right = `<span class="pill untested">not tested</span><div class="muted">Lower literature support; the experiment budget ran out first.</div>`;
+      else right = `<div class="bar ${h.probability >= 0.5 ? "leader" : ""}"><div class="row"><span>Probability</span><b>${pct(h.probability)}</b></div>
+        <div class="track"><div class="fill" style="width:${(h.probability * 100).toFixed(1)}%"></div></div></div>
+        <div class="muted">Best match is ${h.distance.toFixed(2)}× normal noise away (${h.good_match ? "a good match" : "a poor match"}).</div>`;
+      const src = h.url ? `<a href="${esc(h.url)}" target="_blank" rel="noopener">${esc(h.source)}</a>` : esc(h.source);
+      return `<div class="cause"><div><b>${esc(h.label)}</b><div class="muted">Source: ${src}</div>
+              <div class="muted">Literature support: ${h.prior.toFixed(2)}</div></div><div>${right}</div></div>`;
+    }).join("");
+
+  // 5. evidence
+  const ev = R.evidence, colors = ["var(--c0)", "var(--c1)", "var(--c2)", "var(--c3)"];
+  $("evidence").innerHTML = ev.keys.length
+    ? `<p class="muted">Change in each reading since just before the alarm. The black line is what happened; each coloured line is the
+       best-matching ${R.recorded ? "recorded run" : "simulation"} for a leading cause. These are the readings that tell the leaders apart.</p>
+       <div class="legend">${ev.series.map((s, i) => `<span style="--sw:${colors[i]}">${esc(s.label)}</span>`).join("")}</div>
+       <div class="grid3">${ev.keys.map((k) => lineChart({title: k.name, unit: `change, ${k.unit}`, marker: a.onset, height: 200,
+         series: ev.series.map((s, i) => ({t: s.data[k.key].t, y: s.data[k.key].y, color: colors[i], width: i ? 1.3 : 1.8}))})).join("")}</div>`
+    : '<p class="empty">No cause was tested.</p>';
+
+  // 6. conclusion
+  const c = R.conclusion;
+  $("conclusion").innerHTML = !c ? '<p class="empty">No conclusion: the evidence does not settle this.</p>' :
+    (c.abstain
+      ? `<div class="verdict no"><b>No known cause fits well.</b> The closest is ${esc(c.label)}, but even its best match is
+         ${c.distance.toFixed(2)}× normal noise away (a true cause usually matches within ${c.threshold}×).
+         Treat this as a new problem and call the process engineer.</div>`
+      : `<div class="verdict ok">Most likely cause: <b>${esc(c.label)}</b></div>`) +
+    `<p><b>Confidence:</b> ${esc(c.confidence)} (${pct(c.probability)}), after ${c.experiments} experiment(s),
+       ${R.recorded ? "each a comparison with recorded runs" : "each a fresh simulation"}.</p>
+     <p><b>Reasoning:</b> ${esc(c.reasoning)}</p><p><b>Sources</b></p>` +
+    c.citations.map((x) => `<div>${x.url ? `<a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.title)}</a>` : esc(x.title)}
+      <blockquote>“${esc(x.quote.slice(0, 220))}${x.quote.length > 220 ? "…" : ""}”</blockquote></div>`).join("") +
+    suggestion(R.suggestion);
+
+  // 7. actions
+  renderActions(R);
+  if (R.limits) showUrgent(R.limits.most_urgent, R.limits.at_hours);
+
+  $("audit").textContent = R.audit.join("\n") || "(empty)";
+  $("revealBox").classList.toggle("hidden", R.case !== null);
+}
+
+// The two answers side by side, on the same evidence window.
+function renderVs(R) {
+  const x = R.classifier, F = R.faultlab;
+  const left = x ? `<div class="side" id="sideXgb"><span class="mark"></span><h3>Classifier (XGBoost)</h3>
+      <p style="font-size:16px;margin:0 0 6px"><b>${esc(x.label)}</b> (${pct(x.probability)})</p>
+      <p class="muted">${x.ranking.slice(1).map((r) => `${esc(r.label)} ${pct(r.probability)}`).join(" · ")}</p>
+      <p class="muted">${esc(x.note)}</p></div>` : "";
+  const moved = F.moved.map((m) => `${esc(m.name)} ${m.direction} ${m.sigma.toFixed(1)}σ`).join("; ");
+  const tested = F.tested.length ? `<table><tr><th>Known fault</th><th>Fit</th><th>Why</th></tr>` + F.tested.map((t) =>
+      `<tr><td>${esc(t.label)}</td><td>${t.fit === null ? "not compared" : `${t.fit.toFixed(2)}σ vs ${F.cutoff}σ`}</td>
+       <td>${t.passes ? '<span class="held">passes</span>' : `<span class="failed">rejected</span>`} <span class="muted">${esc(t.why)}</span></td></tr>`).join("") + "</table>" : "";
+  let verdict;
+  if (F.verdict === "known") {
+    verdict = `<p style="font-size:16px;margin:0 0 6px"><b>${esc(F.cause.label)}</b></p>
+      <p class="muted">Tested by experiment: best match ${F.cause.fit === null ? "n/a" : F.cause.fit.toFixed(2) + "σ"}, within the ${F.cutoff}σ cutoff.</p>`;
+  } else if (F.verdict === "unknown") {
+    const nc = F.new_cause;
+    const hyp = nc ? `<p style="margin:10px 0 4px"><b>Hypothesis tested against the readings</b>${nc.weak ? ' <span class="weak">(weak)</span>' : ""}:
+        ${esc(nc.cause)} <span class="muted">(plant area: ${esc(nc.area)})</span></p>
+        <ul style="margin:4px 0">${nc.predictions.map((p) => `<li>${esc(p.name)} ${p.direction}:
+          <span class="${p.held ? "held" : "failed"}">${p.held ? "held" : "failed"}</span>
+          <span class="muted">(moved ${p.sigma >= 0 ? "+" : ""}${p.sigma.toFixed(1)}σ)</span></li>`).join("")}</ul>
+        <p class="muted">${nc.held} of ${nc.n} predictions held; ${esc(nc.rule)}.</p>`
+      : `<p class="muted" style="margin-top:10px">No new cause was proposed and tested${R.mode === "scripted" ? " (Scripted mode; see the untested hypothesis under Conclusion, if a model is connected)" : ""}.</p>`;
+    verdict = `<p style="font-size:16px;margin:0 0 6px"><b>Not a known fault: no known mechanism fits.</b></p>
+      <p><b>What moved:</b> ${moved}</p>${tested}${hyp}
+      ${F.engineer ? `<div class="start"><b>Engineer: start here.</b> ${esc(F.engineer)}</div>` : ""}`;
+  } else {
+    verdict = '<p class="empty">No verdict: the evidence does not settle this.</p>';
+  }
+  $("vs").innerHTML = left + `<div class="side" id="sideFl"><span class="mark"></span><h3>FaultLab${R.mode === "agent" ? " (agent)" : " (scripted)"}</h3>${verdict}</div>`;
+  $("vs").style.gridTemplateColumns = x ? "" : "1fr";
+}
+
+// A language model's guess, shown only when nothing known fits. It sits below the
+// verdict under its own heading because it was never tested and changes nothing.
+function suggestion(s) {
+  if (!s) return "";
+  const body = s.available
+    ? `<p><b>Plant area:</b> ${esc(s.hypothesis.plant_area)}<br><b>Likely cause:</b> ${esc(s.hypothesis.likely_cause)}</p>
+       <p>${esc(s.hypothesis.reasoning)}</p>
+       <p class="muted">Readings cited: ${s.hypothesis.readings_cited.map(esc).join(", ")}. ${esc(s.note)}</p>`
+    : `<p class="muted">No hypothesis: ${esc(s.reason)}.</p>`;
+  return `<div class="guess"><b>${esc(s.title)}</b>${body}</div>`;
+}
+
+function renderActions(R) {
+  $("actions").innerHTML = !R.actions.length ? '<p class="empty">No corrective action is on file for this cause. Refer it to the unit engineer.</p>' :
+    '<p class="muted">FaultLab advises; it does not act. Anything that changes the plant waits for your approval, one action at a time.</p>' +
+    R.actions.map((x, i) => `<div class="action"><div><b>${esc(x.action)}</b><br>
+      ${x.changes_the_plant ? '<span class="pill needs">needs operator approval</span>' : '<span class="pill noplant">no plant change</span>'}
+      ${x.approved ? '<span class="muted"> Approved and passed to the plant interface (in this build nothing reaches a real plant).</span>' : ""}</div>
+      ${prediction(x.prediction)}
+      ${x.changes_the_plant ? `<button class="approve" data-i="${i}" ${x.approved ? "disabled" : ""}>${x.approved ? "Approved" : "Approve"}</button>` : ""}</div>`).join("");
+  document.querySelectorAll("button.approve").forEach((b) => b.addEventListener("click", async () => {
+    b.disabled = true;
+    const r = await (await fetch("/api/approve", {method: "POST",
+      body: JSON.stringify({job: JOB, action: R.actions[Number(b.dataset.i)].action})})).json();
+    if (r.result && !r.result.ok) alert(r.result.error.message);
+    if (r.state) { renderActions(r.state); $("audit").textContent = r.state.audit.join("\n"); }
+  }));
+}
+
+// The most urgent reading from time_to_limit, at the top of the page.
+function showUrgent(u, at) {
+  const b = $("urgent");
+  b.classList.remove("hidden");
+  b.classList.toggle("calm", !u);
+  if (!u) {
+    b.innerHTML = `No reading the alarm blamed is heading for an operating limit (trend at ${Number(at).toFixed(1)} h).`;
+    return;
+  }
+  const limit = u.limit_side === "high" ? u.high_limit : u.low_limit;
+  const what = `<b>${esc(u.description)}</b>`;
+  const end = u.limit_side === "high" ? "fully open" : "fully closed";
+  const lim = `its ${u.limit_side} limit of ${limit} ${esc(u.unit)}`;
+  const valve = u.kind === "manipulated";
+  b.innerHTML = (u.minutes_to_limit === 0
+      ? (valve ? `⚠ ${what} is ${end}: its control loop has no room left.` : `⚠ ${what} is already beyond ${lim}.`)
+      : (valve ? `⏱ ${what} will be ${end} in about <b>${Math.round(u.minutes_to_limit)} min</b> if its trend continues.`
+               : `⏱ ${what} reaches ${lim} in about <b>${Math.round(u.minutes_to_limit)} min</b> if its trend continues.`)) +
+    ` <span class="muted">Now ${u.now} ${esc(u.unit)}, trend at ${Number(at).toFixed(1)} h. A straight-line warning, not a forecast. Limit: ${esc(u.limit_source)}.</span>`;
+}
+
+// What simulate_fix predicted for one action, shown beside its Approve button.
+function prediction(p) {
+  if (!p) return "";
+  if (!p.available) return `<div class="pred muted">Predicted effect: ${esc(p.reason)}.</div>`;
+  const lim = (xs) => xs.length ? xs.map((l) => `${esc(l.description)} (${l.side})`).join(", ") : "none";
+  const r = p.trajectory.readings[0];
+  const chart = r ? lineChart({title: r.description, unit: r.unit, height: 120, marker: p.fix_at_hours, series: [
+    {t: p.trajectory.t, y: p.trajectory.t.map(() => r.normal_mean), color: "#c9ced6"},
+    {t: p.trajectory.t, y: r.without_action, color: "var(--c2)"},
+    {t: p.trajectory.t, y: r.with_action, color: "var(--c1)", width: 1.8}]}) : "";
+  return `<div class="pred"><b>Predicted (simulation):</b> ${esc(p.summary)}<br>
+    <span class="muted">Limits crossed with it: ${lim(p.limits_crossed.with_action)}; without: ${lim(p.limits_crossed.without_action)}.
+    Blue with the action, orange without, grey normal; dashed line: when it is taken.</span>${chart}</div>`;
+}
+
+async function reveal() {
+  const r = await (await fetch(`/api/reveal?job=${JOB}`)).json();
+  $("revealed").innerHTML = `The true cause was <b>${esc(r.fault)}</b>${plant() === "tep" ? `, recorded run ${r.run}` : ""}` +
+    (r.known === false ? ": not one of the faults FaultLab knows, so the right answer is “no known mechanism fits”." : ".");
+  const mark = (id, ok) => { const el = $(id); if (!el || ok === undefined) return;
+    el.classList.add(ok ? "right" : "wrong"); el.querySelector(".mark").textContent = ok ? "✓ right" : "✗ wrong"; };
+  mark("sideXgb", r.classifier_correct);
+  mark("sideFl", r.faultlab_correct);
+}
+
+init();
+</script>
+</body>
+</html>

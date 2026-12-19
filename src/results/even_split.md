@@ -1,0 +1,21 @@
+## TEP even split: known faults vs faults never seen
+
+- Known (the agent learns from their training runs): IDV 2, 4, 6, 8, 10, 12, 14.
+- Unknown (never opened while learning): IDV 1, 5, 7, 11, 13. Correct = "no known mechanism fits".
+- Cases are recorded testing runs; each faultlab "experiment" is a comparison against recorded training runs of a known fault, not a fresh simulation.
+- Every method judges the same evidence window: 5 samples before the alarm to 14 after (1 h), each run cut at its own dynamic-PCA alarm.
+- Abstain threshold 2.11 sigma, calibrated on training runs of known faults only.
+- Accuracy by run, 95% bootstrap interval, n = cases per cell.
+
+| method | known: names the fault | unknown: nothing known fits |
+|---|---|---|
+| random | 13% [6%-21%] (n=70) | 0% [0%-0%] (n=50) |
+| nearest-signature | 79% [69%-87%] (n=70) | 0% [0%-0%] (n=50) |
+| faultlab | 93% [86%-99%] (n=70) | 50% [36%-64%] (n=50) |
+| xgboost | 96% [90%-100%] (n=70) | 0% [0%-0%] (n=50) |
+
+llm-alone row skipped: no model connected (set FAULTLAB_LLM, LLM_BASE_URL, LLM_API_KEY, LLM_MODEL).
+
+Alarm fired in 100% of cases. Physics checks ruled out the true cause in 0 of 70 known cases (must be 0).
+
+faultlab per fault: IDV 2 100%; IDV 4 100%; IDV 6 100%; IDV 8 90% (often said idv10); IDV 10 100%; IDV 12 60% (often said no known mechanism fits); IDV 14 100%; IDV 1 0% (often said idv8); IDV 5 0% (often said idv12); IDV 7 100%; IDV 11 90% (often said idv10); IDV 13 60% (often said idv10)

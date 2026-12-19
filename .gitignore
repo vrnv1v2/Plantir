@@ -1,0 +1,9 @@
+.env
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+src/evals/results.csv
+src/evals/last_run.txt
+src/data/raw/
+.DS_Store

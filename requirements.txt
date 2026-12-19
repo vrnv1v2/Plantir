@@ -1,0 +1,13 @@
+numpy>=1.26
+pandas>=2.0
+scikit-learn>=1.3
+scipy>=1.11
+pydantic>=2.5
+pytest>=8.0
+pyarrow>=14.0          # reads the committed TEP slice (data/tep/*.parquet)
+pyreadr>=0.5           # only scripts/fetch_tep.py, to read the raw Rieth .RData files
+pypdf>=4.0             # only when a .pdf is dropped into faultlab/knowledge/corpus/
+
+# Optional, not imported by the core:
+#   streamlit>=1.30          a browser UI over the investigation
+#   matplotlib>=3.8          plots for the report

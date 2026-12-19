@@ -1,0 +1,59 @@
+FaultLab agent trace: IDV7 testing run 2
+verdict: no known mechanism fits   correct: True   tool calls: 11   refused: 1   fell back to scripted: no
+abstain cutoff: 2.11 sigma   model tokens: 57725
+
+Physics checks (run by code before the model's first turn):
+  reactor_cooling_circuit: inconsistent
+  condenser_cooling_circuit: inconsistent
+  reactor_cooling_step_settles: consistent
+
+[ 1] get_alarm
+     reason: Start by seeing when the alarm fired and which gauges moved, so the investigation can focus on the right part of the plant.
+     result: {"fired": true, "alarm_step": 160, "alarm_hours": 8.0, "evidence_window": {"from_hours": 7.75, "to_hours": 8.7, "samples": 20, "truncated": false}, "top_readings": [{"variable": "xmv_4", "name": "A and C feed flow valve (stream 4)", "unit": "%", "direction": "up", "size_sigma": 4.74, "share": 0.228}, {"variable": "xmeas_4", "name": "A and C feed flow (stream 4)", "unit": "kscmh", "direction": "down", "size_sigma": 10.93, "share": 0.133}, {"variable": "xmeas_8", "name": "Reactor level", "unit": "%", "direction": "down", "size_sigma": 0.59, "share": 0.065}, {"variable": "xmeas_35", "name": "Component G in purge gas (stream 9)", "unit": "mol %", "direction": "down", "size_sigma": 0.54, "share": 0.058}, {"variable": "xmeas_16", "name": "Stripper pressure", "unit": "kPa gauge", "direction": "down", "size_sigma": 7.67, "share": 0.039}], "summary": "Alarm at 8.00 h. Largest contributions: A and C feed flow valve (stream 4) (feed, %) 23% (+4.7 sigma), A and C feed flow (stream 4) (feed, kscmh) 13% (-10.9 sigma), Reactor level (reactor, %) 6% (-0.6 sigma), Component G in purge gas (stream 9) (separator, mol %) 6% (-0.5 sigma), Stripper pressure (stripper, kPa gauge) 4% (-7.7 sigma).", "note": "Size is each reading's deviation at the alarm, in standard deviations of normal operation; direction is its sign."}
+
+[ 2] classify
+     reason: The moved gauges point to the stream 4 A and C feed. The flow fell about 10.9 sigma while its valve opened about 4.7 sigma, which suggests a feed loss such as IDV(6) A feed loss rather than a valve fault. A first ranking from the classifier will tell me what to test first.
+     result: {"available": true, "ranking": [{"fault": "idv12", "label": "Condenser cooling water inlet temperature varies", "probability": 0.673}, {"fault": "idv8", "label": "A, B, C feed composition varies", "probability": 0.315}, {"fault": "idv10", "label": "C feed temperature varies", "probability": 0.003}, {"fault": "idv2", "label": "B composition step", "probability": 0.002}, {"fault": "idv4", "label": "Reactor cooling water inlet temperature step", "probability": 0.002}, {"fault": "idv6", "label": "A feed loss", "probability": 0.002}, {"fault": "idv14", "label": "Reactor cooling water valve sticking", "probability": 0.002}], "note": "Trained on known faults only, from the same one-hour evidence window. It always names a known fault and cannot say none fits: test before believing it."}
+
+[ 3] search_literature
+     reason: The classifier favours IDV(12) condenser cooling water, but the stream 4 flow fell 10.9 sigma while its valve opened 4.7 sigma, which looks like a feed loss with the controller trying to compensate. I need a citable passage on A feed loss (IDV(6)) before I propose it and test it against IDV(12) and IDV(8).
+     result: {"query": "A feed loss stream 4 flow drops while feed valve opens", "passages": [{"source_id": "faultexplainer", "title": "FaultExplainer: Leveraging Large Language Models for Interpretable Fault Detection and Diagnosis", "text": "Fault 6 A Feed Loss (Stream 1) & Step", "score": 1.824}, {"source_id": "faultexplainer", "title": "FaultExplainer: Leveraging Large Language Models for Interpretable Fault Detection and Diagnosis", "text": "Fault 8 A, B, C Feed Composition (Stream 4) & Random Variation (alias 1,2)", "score": 0.7747}, {"source_id": "faultexplainer", "title": "FaultExplainer: Leveraging Large Language Models for Interpretable Fault Detection and Diagnosis", "text": "Fault 1 A/C Feed Ratio, B Composition Constant (Stream 4) & Step (alias 8)", "score": 0.7042}, {"source_id": "faultexplainer", "title": "FaultExplainer: Leveraging Large Language Models for Interpretable Fault Detection and Diagnosis", "text": "Fault 3 D Feed Temperature (Stream 2) & Step (alias 9)", "score": 0.6818}, {"source_id": "faultexplainer", "title": "FaultExplainer: Leveraging Large Language Models for Interpretable Fault Detection and Diagnosis", "text": "Fault 10 C Feed Temperature (Stream 4) & Random Variation", "score": 0.6818}]}
+
+[ 4] propose_hypothesis
+     reason: The passage places Fault 6, A feed loss, on stream 1, not stream 4, so my earlier IDV(6) guess does not match a stream 4 flow drop with its valve opening. IDV(8) is the known fault located on stream 4 and ranks second with the classifier, so I propose it first with this citation.
+     result: {"accepted": true, "id": "idv8", "prior": 1.304, "total_hypotheses": 1}
+
+[ 5] run_experiment
+     reason: IDV(8) is the only proposed fault located on stream 4, where the flow fell 10.9 sigma while its valve opened 4.7 sigma, so I test it first. The fit score will show whether it reproduces the stream 4 flow drop and the 7.7 sigma stripper pressure fall.
+     result: {"hypothesis_id": "idv8", "distance_sigma": 6.097, "experiment_type": "comparison against recorded runs (not a fresh simulation)", "best_matching_recorded_run": 16, "recorded_runs_compared": 20, "worst_variables": [{"variable": "xmeas_20", "off_by_sigma": 13.14}, {"variable": "xmv_5", "off_by_sigma": 10.49}, {"variable": "xmeas_13", "off_by_sigma": 9.84}, {"variable": "xmeas_7", "off_by_sigma": 9.74}], "belief": {"idv8": 1.0}, "experiments_run": 1}
+
+[ 6] propose_hypothesis  [REFUSED]
+     reason: IDV(8) fits poorly at 6.1 sigma and misses xmeas_20, xmv_5, xmeas_13 and xmeas_7, so it is not well supported. IDV(1) is the other cited known fault located on stream 4, and as a step it could explain a sustained flow drop with the valve opening, so I propose it as the next candidate to test.
+     result: {"code": "tool_error", "message": "'idv1' is not a mechanism this simulator can run, so the hypothesis cannot be tested. Call list_mechanisms and choose one of those ids."}
+
+[ 7] propose_hypothesis
+     reason: IDV(1) cannot be simulated, and IDV(8) fits poorly at 6.1 sigma. IDV(10) is the other cited known fault on stream 4, where the flow fell 10.9 sigma while its valve opened 4.7 sigma, so it is the next testable candidate.
+     result: {"accepted": true, "id": "idv10", "prior": 1.331, "total_hypotheses": 2}
+
+[ 8] run_experiment
+     reason: IDV(10) is the second cited, testable fault on stream 4. A fit score is needed to check whether it reproduces the 10.9 sigma flow drop with the 4.7 sigma valve opening and the 7.7 sigma stripper pressure fall, which IDV(8) failed at 6.1 sigma.
+     result: {"hypothesis_id": "idv10", "distance_sigma": 6.238, "experiment_type": "comparison against recorded runs (not a fresh simulation)", "best_matching_recorded_run": 14, "recorded_runs_compared": 20, "worst_variables": [{"variable": "xmeas_16", "off_by_sigma": 10.41}, {"variable": "xmeas_7", "off_by_sigma": 10.19}, {"variable": "xmeas_13", "off_by_sigma": 10.15}, {"variable": "xmeas_20", "off_by_sigma": 9.71}], "belief": {"idv8": 0.686, "idv10": 0.314}, "experiments_run": 2}
+
+[ 9] declare_unknown
+     reason: Two known faults were tested and both fit at about 6 sigma, far from the observation, so the honest verdict is that no known mechanism fits. The classifier's leader, IDV(12) condenser cooling water, does not touch stream 4, and testing it would leave too few calls to propose and test a new cause.
+     result: {"verdict": "no known mechanism fits", "cutoff_sigma": 2.109, "tested": {"idv8": 6.097, "idv10": 6.238}, "nearest": "idv8", "reasoning": "Both testable stream 4 faults fit poorly: IDV(8) sits 6.10 sigma from the observation and misses xmeas_20, xmv_5, xmeas_13 and xmeas_7, and IDV(10) sits 6.24 sigma and misses xmeas_16, xmeas_7, xmeas_13 and xmeas_20. Neither reproduces the stream 4 flow falling 10.9 sigma while its valve opened 4.7 sigma, together with the 7.7 sigma stripper pressure drop."}
+
+[10] propose_new_cause
+     reason: Both known stream 4 faults fit worse than the 2.11 sigma cutoff, so I propose a physical restriction on stream 4. The reactor pressure prediction (xmeas_7) is the one that tells it apart from the rejected composition and temperature faults, since both of those missed xmeas_7 badly.
+     result: {"accepted": true, "plant_area": "feeds", "cause": "restriction or supply pressure loss in the stream 4 A and C feed line", "reasoning": "The stream 4 flow (xmeas_4) fell 10.9 sigma while its valve (xmv_4) opened 4.7 sigma. That points to a supply-side restriction or loss of header pressure that the flow controller cannot overcome. Neither composition variation (IDV(8), 6.10 sigma) nor C feed temperature variation (IDV(10), 6.24 sigma) reproduced it. Stream 4 enters through the stripper, which fits the 7.7 sigma stripper pressure drop, and less A and C reaching the reactor should lower reactor pressure.", "predictions": [{"variable": "xmeas_4", "direction": "down"}, {"variable": "xmv_4", "direction": "up"}, {"variable": "xmeas_16", "direction": "down"}, {"variable": "xmeas_7", "direction": "down"}], "test": null}
+
+[11] test_predictions
+     reason: The new cause is a restriction or supply pressure loss on the stream 4 feed line. Its four predictions need checking against the evidence window: xmeas_4 down, xmv_4 up, xmeas_16 down, and xmeas_7 down. The xmeas_7 reactor pressure prediction is the one that separates it from the rejected IDV(8) and IDV(10).
+     result: {"predictions": [{"variable": "xmeas_4", "direction": "down", "window_mean_sigma": -5.71, "held": true}, {"variable": "xmv_4", "direction": "up", "window_mean_sigma": 5.72, "held": true}, {"variable": "xmeas_16", "direction": "down", "window_mean_sigma": -9.0, "held": true}, {"variable": "xmeas_7", "direction": "down", "window_mean_sigma": -8.25, "held": true}], "share_held": 1.0, "rule": "held if the evidence-window mean moved that way by more than 2 sigma"}
+
+Fits: idv8 6.10σ (fails), idv10 6.24σ (fails)
+Proposed new cause [feeds]: restriction or supply pressure loss in the stream 4 A and C feed line
+  xmeas_4 down: held (window mean -5.71σ)
+  xmv_4 up: held (window mean +5.72σ)
+  xmeas_16 down: held (window mean -9.00σ)
+  xmeas_7 down: held (window mean -8.25σ)

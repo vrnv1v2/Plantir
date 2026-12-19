@@ -1,0 +1,1 @@
+{"text": "{\"tool\": \"get_alarm\", \"input\": {}, \"reason\": \"Start by seeing when the alarm fired and which gauges moved, so the investigation can focus on the right part of the plant.\"}", "tokens": 2527, "provider": "openai-compatible"}
