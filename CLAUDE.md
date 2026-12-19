@@ -47,6 +47,7 @@ python src/scripts/check_monitor.py --plant tep   # static vs dynamic alarm; rew
 python src/scripts/train_xgb.py                   # optional xgboost baseline -> src/models/xgb_even.json
 python src/scripts/check_llm.py                   # is a model connected? never prints .env
 python src/scripts/check_demos.py                 # picks the web demo runs -> src/results/demo_check.md, demo_cache/
+python src/scripts/preflight_demo.py --record     # the 3 web demos live, twice each; re-records demo_cache/
 python src/scripts/investigate.py --plant tep --fault idv4 --run 1 --mode agent
 python src/scripts/fetch_tep.py --raw-dir D:/faultlab-data/raw   # rebuild data/tep
 python src/app/web/server.py                  # the browser interface, http://127.0.0.1:8600
