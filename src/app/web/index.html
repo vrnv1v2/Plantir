@@ -112,6 +112,18 @@
   .held { color: var(--good); font-weight: 600; } .failed { color: var(--bad); font-weight: 600; }
   .start { border-left: 3px solid var(--accent); background: #eef3ff; padding: 8px 12px; border-radius: 6px; margin-top: 10px; }
   .weak { color: var(--warn); font-weight: 700; }
+  .badge { display: inline-block; margin-left: 8px; padding: 1px 9px; border-radius: 10px; font-size: 12px;
+           font-weight: 600; vertical-align: middle; background: #e8f6ee; color: var(--good); border: 1px solid #bfe3cd; }
+  .badge.replayed { background: #eef3ff; color: var(--accent); border-color: #c9d6f5; }
+  .badge.handed { background: #fff4e5; color: var(--warn); border-color: #f2d3a2; }
+  .spinner { display: inline-block; width: 12px; height: 12px; border: 2px solid var(--accent); border-right-color: transparent;
+             border-radius: 50%; animation: spin .8s linear infinite; vertical-align: -1px; margin-right: 6px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 3s; } }
+  .meta { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .meta .origin { color: var(--warn); font-weight: 600; }
+  details.raw { margin-top: 3px; } details.raw summary { font-weight: 400; font-size: 12px; color: var(--accent); }
+  details.raw pre { white-space: pre-wrap; word-break: break-word; max-height: 260px; }
 </style>
 </head>
 <body>
@@ -171,7 +183,7 @@
 
     <div class="live">
       <div class="card">
-        <h2>What FaultLab is doing</h2>
+        <h2>What FaultLab is doing<span id="liveBadge" class="badge hidden"></span></h2>
         <ul class="timeline" id="timeline"><li class="empty" style="display:block">Choose a case and press Run investigation.</li></ul>
       </div>
       <div class="card">
@@ -273,6 +285,7 @@ async function start() {
     body.run = Number(plant() === "tep" ? $("run").value : $("seed").value);
   }
   $("go").disabled = true;
+  $("liveBadge").className = "badge hidden"; $("liveBadge").textContent = "";
   $("timeline").innerHTML = ""; $("belief").innerHTML = '<p class="empty">Probabilities appear once the first experiment has run.</p>';
   $("beliefNote").textContent = ""; $("results").classList.add("hidden"); $("revealed").textContent = "";
   document.querySelectorAll(".side").forEach((x) => x.classList.remove("right", "wrong"));
@@ -307,13 +320,42 @@ function tick() {
   setTimeout(tick, queue.length ? Number($("speed").value) : 150);
 }
 
+function setBadge(text, kind) {
+  const b = $("liveBadge");
+  b.textContent = text;
+  b.className = `badge ${kind || ""}`;
+}
+
+// A model call in progress: a spinner, replaced by the step once the reply is in.
+function clearThinking() { const t = $("thinking"); if (t) t.remove(); }
+
+function stepMeta(ev) {
+  if (ev.by !== "model") return "";
+  const bits = [`tool call ${ev.call} of ${ev.of}`];
+  if (ev.latency_s != null) bits.push(`${Number(ev.latency_s).toFixed(1)} s`);
+  if (ev.tokens) bits.push(`${Number(ev.tokens).toLocaleString()} tokens`);
+  const origin = ev.origin === "cache" ? ' · <span class="origin">replayed (live call failed)</span>' : "";
+  const raw = ev.raw ? `<details class="raw"><summary>Show model reply</summary><pre>${esc(ev.raw)}</pre></details>` : "";
+  return `<div class="meta">${esc(bits.join(" · "))}${origin}</div>${raw}`;
+}
+
 function addEvent(ev) {
+  clearThinking();
+  if (ev.badge) setBadge(ev.badge, ev.badge.startsWith("Live") ? "" : "replayed");
+  if (ev.kind === "fallback") setBadge("Handed over to scripted", "handed");
   const li = document.createElement("li");
   li.className = `k-${ev.kind}`;
+  if (ev.kind === "thinking") {
+    li.id = "thinking";
+    li.innerHTML = `<span class="icon">…</span><div><div class="t"><span class="spinner" aria-hidden="true"></span>${esc(ev.title)}</div></div>`;
+    $("timeline").appendChild(li);
+    $("timeline").scrollTop = $("timeline").scrollHeight;
+    return;
+  }
   const chip = ev.tool ? `<span class="tool ${ev.by === "code" ? "code" : ""}" title="${ev.by === "code" ? "run by the system" : "chosen by the model"}">${esc(ev.tool)}</span>` : "";
   li.innerHTML = `<span class="icon">${ICON[ev.kind] || "•"}</span>
     <div><div class="t">${chip}${esc(ev.title)}</div>${ev.reason ? `<div class="why">${esc(ev.reason)}</div>` : ""}
-    ${ev.detail ? `<div class="d">${esc(ev.detail)}</div>` : ""}</div>`;
+    ${ev.detail ? `<div class="d">${esc(ev.detail)}</div>` : ""}${stepMeta(ev)}</div>`;
   $("timeline").appendChild(li);
   $("timeline").scrollTop = $("timeline").scrollHeight;
 }
@@ -375,6 +417,12 @@ function lineChart({title, unit, series, marker, band, height = 170}) {
 function render(R) {
   $("results").classList.remove("hidden");
   setBanner(R.recorded);
+  if (R.mode === "agent" && R.model_source) {
+    const src = R.model_source;
+    setBadge(src.startsWith("live") ? `Live: ${R.model}` + (src.includes("partly") ? ", partly replayed" : "")
+             : src.startsWith("replayed") ? "Replayed from cache" : "Handed over to scripted",
+             src.startsWith("live") && !src.includes("partly") ? "" : src.startsWith("handed") ? "handed" : "replayed");
+  }
   $("fallbackBanner").classList.toggle("hidden", !R.fallback);
   if (R.fallback) $("fallbackBanner").innerHTML = `<b>${esc(R.fallback_title)}.</b> <span class="muted">Why: ${esc(R.fallback)}.</span>`;
   renderVs(R);

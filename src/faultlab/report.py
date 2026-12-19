@@ -31,6 +31,8 @@ def render(case: Investigation, show_notebook: bool = True) -> str:
             if st["reason"]:
                 add(f"      why:    {_wrap(st['reason'], 62, indent=14)}")
             add(f"      result: {_wrap(st['result'][:240], 62, indent=14)}")
+    if case.agent_steps or case.fallback:
+        add(f"\nModel: {case.model_source}")
     if case.fallback:
         add(f"\nHANDED OVER: {case.fallback}. The scripted investigator finished the case from "
             "where the model left it.")

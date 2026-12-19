@@ -261,3 +261,17 @@ def test_a_model_that_fails_mid_case_is_finished_by_the_scripted_investigator(ba
     assert res["fallback_title"] == "Model unavailable, finished by the scripted investigator"
     assert [e for e in events if e["kind"] == "fallback"]
     assert res["faultlab"]["verdict"] == "known" and res["conclusion"]["id"] == "idv4"
+
+
+def test_agent_mode_streams_each_model_call(base, monkeypatch):
+    monkeypatch.setattr(web, "PROVIDER_FACTORY", lambda: MockProvider(replies=SCRIPTS["known"]()))
+    _, events, res = _run(base, {"demo": "known", "mode": "agent"})
+    assert any(e.get("badge") == "Live: mock" for e in events)
+    thinking = [e for e in events if e["kind"] == "thinking"]
+    steps = [e for e in events if e.get("by") == "model"]
+    assert thinking and len(thinking) >= len(steps)
+    for e in steps:
+        assert e["of"] == 14 and 1 <= e["call"] <= 14 and e["latency_s"] is not None
+        assert e["origin"] == "live" and json.loads(e["raw"])["tool"] == e["tool"]
+    assert [e["call"] for e in steps] == list(range(1, len(steps) + 1))
+    assert res["model_source"] == "live: mock" and res["badge"] == "Live: mock"

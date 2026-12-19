@@ -39,8 +39,8 @@ sys.path.insert(0, str(ROOT))
 import pandas as pd  # noqa: E402
 
 from faultlab.knowledge.corpus import Corpus  # noqa: E402
-from faultlab.llm.provider import CachingProvider, make_provider  # noqa: E402
-from faultlab.orchestrator import investigate  # noqa: E402
+from faultlab.llm.provider import CachingProvider, make_provider, model_label  # noqa: E402
+from faultlab.orchestrator import MAX_TOOL_CALLS, investigate  # noqa: E402
 from faultlab.plant import catalog, model, tep_dictionary  # noqa: E402
 from faultlab.plant.backends import LocalPlantSimulator, make_simulator  # noqa: E402
 from faultlab.plant.dictionary import lookup  # noqa: E402
@@ -203,6 +203,7 @@ class Job:
         self.suggestion: dict | None = None  # suggest_unknown_cause, only when nothing known fits
         self.classifier: dict | None = None  # xgboost on the same evidence window, if available
         self.model = ""
+        self.badge = ""
         self._steps_seen = 0
         self._fallback_shown = False
         self.lock = threading.Lock()
@@ -255,10 +256,16 @@ class Job:
                 simulator = LocalPlantSimulator(hours=24.0, onset_hours=8.0)
 
             provider = PROVIDER_FACTORY() if self.mode == "agent" else None
-            self.model = getattr(provider, "name", "") if provider else ""
+            self.model = model_label(provider) if provider else ""
             if provider is not None:
+                cached = isinstance(provider, CachingProvider)
+                self.badge = (f"Replaying recorded replies ({self.model})" if cached
+                              else f"Live: {self.model}")
                 self.emit("setup", "Agent mode: a language model chooses each step",
-                          "Code runs every tool and makes every numerical call; refused steps are shown.")
+                          ("Replies replay from recordings (FAULTLAB_LLM_CACHE is set). " if cached else
+                           "Every step is a live call to the model. ")
+                          + "Code runs every tool and makes every numerical call; refused steps are shown.",
+                          badge=self.badge)
             first = {"done": False}
 
             def on_step(tool: str, result: dict, case) -> None:
@@ -268,8 +275,13 @@ class Job:
                 self._fallback_event(case)
                 self._tool_event(tool, result, case)
 
+            def on_think(call: int, of: int) -> None:
+                self.emit("thinking", f"The model is choosing tool call {call} of {of}", "",
+                          call=call, of=of)
+
             case = investigate(observed, monitor, baseline, mode=self.mode, provider=provider,
-                               simulator=simulator, corpus=RES.corpus(self.plant), on_step=on_step)
+                               simulator=simulator, corpus=RES.corpus(self.plant), on_step=on_step,
+                               on_think=on_think)
             self._fallback_event(case)
             self.case = case
             self.ctx = ToolContext(case=case, actor="operator:web", audit_log=list(case.audit_log))
@@ -328,18 +340,27 @@ class Job:
             self.emit("alarm", "No alarm fired",
                       f"The readings stayed inside normal operation; investigating from {case.onset_hours:.1f} h anyway.")
 
-    def _model_reason(self, tool: str, case) -> str | None:
-        """The model's reason, when this call was the model's choice and not the loop's own."""
+    def _model_step(self, tool: str, case) -> dict | None:
+        """The model's step, when this call was the model's choice and not the loop's own."""
         steps = case.agent_steps
         if len(steps) > self._steps_seen and steps[-1]["tool"] == tool:
             self._steps_seen = len(steps)
-            first = re.split(r"(?<=[.!?])\s", steps[-1]["reason"].strip(), maxsplit=1)[0]
-            return first[:260]
+            st = steps[-1]
+            return st if st.get("by", "model") == "model" else None
         return None
 
+    def _who(self, tool: str, case) -> dict:
+        """Who made this call, and for a model call: its reason, number, latency, tokens and raw reply."""
+        st = self._model_step(tool, case)
+        if st is None:
+            return {"tool": tool, "by": "code", "reason": None}
+        first = re.split(r"(?<=[.!?])\s", st["reason"].strip(), maxsplit=1)[0][:260]
+        return {"tool": tool, "by": "model", "reason": first, "call": st["call"], "of": MAX_TOOL_CALLS,
+                "latency_s": st.get("latency_s"), "tokens": st.get("tokens"),
+                "origin": st.get("origin", "live"), "raw": st.get("raw", "")}
+
     def _tool_event(self, tool: str, result: dict, case) -> None:
-        reason = self._model_reason(tool, case)
-        who = {"tool": tool, "by": "model" if reason is not None else "code", "reason": reason}
+        who = self._who(tool, case)
         ok = result.get("ok", False)
         data = result.get("data") or {}
         belief = [{"id": h, "label": label(self.plant, h), "p": round(p, 4)}
@@ -545,7 +566,9 @@ class Job:
 
         return self.scrub({
             "plant": plant, "plant_name": PLANT_NAMES[plant], "recorded": recorded,
-            "mode": self.mode, "model": self.model, "fallback": case.fallback,
+            "mode": self.mode, "model": self.model, "badge": self.badge,
+            "model_source": case.model_source if self.mode == "agent" else "scripted (no model)",
+            "fallback": case.fallback,
             "fallback_title": FALLBACK_TITLE if case.fallback else None,
             "classifier": self._classifier_panel(), "faultlab": self._faultlab_panel(threshold),
             "case": None if self.hidden else {"fault": label(plant, self.fault), "run": self.run},

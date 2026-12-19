@@ -54,6 +54,8 @@ class Investigation:
     agent_steps: list[dict] = field(default_factory=list)   # model-driven runs only
     tokens: int = 0
     fallback: str | None = None                   # why the scripted investigator took over
+    model: str = ""                               # the model's name, model-driven runs only
+    replies: dict[str, int] = field(default_factory=dict)   # reply origin (live | cache) -> count
     _comparator: Comparator | None = None
 
     # ------------------------------------------------------------------ #
@@ -83,6 +85,23 @@ class Investigation:
     def live_hypotheses(self) -> list[str]:
         """Hypotheses still in contention: proposed and not ruled out."""
         return [h for h in self.hypotheses if h not in self.belief.rejected]
+
+    @property
+    def model_source(self) -> str:
+        """Where the model's part of this case came from, for every report and trace.
+
+        Handed over beats replayed beats live: a case the scripted investigator
+        finished is reported as that, whatever the model did before it.
+        """
+        if self.fallback:
+            return "handed over to scripted"
+        if not self.agent_steps:
+            return "scripted (no model)"
+        if self.replies.get("cache"):
+            if self.replies.get("live"):
+                return f"live: {self.model}, partly replayed from cache"
+            return "replayed from cache"
+        return f"live: {self.model}"
 
     def transcript(self) -> str:
         lines = []

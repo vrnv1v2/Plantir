@@ -15,6 +15,7 @@ remove and measure, not the thing holding the system together.
 from __future__ import annotations
 
 import json
+import time
 
 import pandas as pd
 
@@ -188,7 +189,7 @@ RESULT_CHARS = 1500           # how much of each tool result the model is shown
 
 
 def investigate_with_agent(case: Investigation, ctx: ToolContext, provider: Provider,
-                           max_calls: int = MAX_TOOL_CALLS, on_step=None) -> Investigation:
+                           max_calls: int = MAX_TOOL_CALLS, on_step=None, on_think=None) -> Investigation:
     """The model chooses the next tool and says why; the registry runs it.
 
     Every number that decides anything comes from a tool: the fit, the cutoff,
@@ -198,6 +199,10 @@ def investigate_with_agent(case: Investigation, ctx: ToolContext, provider: Prov
     checks always apply. A model error, a timeout or a reply that is not one
     tool call hands the case to the scripted investigator, from where it is,
     and the report says so.
+
+    on_think(call, max_calls) fires just before each model call, so a screen can
+    show that the model is thinking; each step records the call's latency,
+    tokens, raw reply and where the reply came from (live or cache).
     """
     from faultlab.agents import AGENTS, REPLY_FORMAT
 
@@ -207,6 +212,8 @@ def investigate_with_agent(case: Investigation, ctx: ToolContext, provider: Prov
         return case
 
     ctx.allowed = set(spec["tools"])
+    from faultlab.llm.provider import model_label
+    case.model = model_label(provider)
 
     def code_call(name: str, **kw) -> dict:
         # Calls the loop makes itself, outside the model's tool list.
@@ -231,11 +238,17 @@ def investigate_with_agent(case: Investigation, ctx: ToolContext, provider: Prov
         prompt = (f"Tools:\n{catalogue}\n\nTool calls used: {calls} of {max_calls}.\n\n"
                   "What has happened so far:\n" + ("\n\n".join(history) or "(nothing yet)") +
                   f"\n\n{REPLY_FORMAT}")
+        if on_think is not None:
+            on_think(calls + 1, max_calls)
+        started = time.perf_counter()
         reply = provider.complete(prompt, system=spec["system"], max_tokens=MAX_TOKENS_PER_CALL,
                                   temperature=0.0)
+        latency = round(time.perf_counter() - started, 2)
         case.tokens += int(reply.tokens or 0)
         if reply.error or not reply.text.strip():
             return _hand_over(case, ctx, f"model error: {reply.error or 'empty reply'}", on_step)
+        origin = getattr(reply, "origin", "live")
+        case.replies[origin] = case.replies.get(origin, 0) + 1
         payload = reply.json()
         if not (isinstance(payload, dict) and isinstance(payload.get("tool"), str)
                 and isinstance(payload.get("input", {}), dict)):
@@ -249,7 +262,9 @@ def investigate_with_agent(case: Investigation, ctx: ToolContext, provider: Prov
         ok = bool(result.get("ok"))
         shown = json.dumps(result.get("data") if ok else result.get("error"), default=str)[:RESULT_CHARS]
         case.agent_steps.append({"call": calls, "tool": name, "input": args, "reason": reason,
-                                 "ok": ok, "result": shown})
+                                 "ok": ok, "result": shown, "by": "model", "latency_s": latency,
+                                 "tokens": int(reply.tokens or 0), "origin": origin,
+                                 "raw": reply.text[:4000]})
         case.note("agent", f"{name}: {reason}", tool=name, ok=ok, result=shown[:300])
         if on_step is not None:
             on_step(name, result, case)
@@ -298,6 +313,7 @@ def investigate(
     truth: str | None = None,
     approvals: set[str] | None = None,
     on_step=None,
+    on_think=None,
 ) -> Investigation:
     """Investigate one anomaly.
 
@@ -314,7 +330,7 @@ def investigate(
     use_agent = mode == "agent" or (mode == "auto" and getattr(provider, "name", "offline") != "offline")
 
     if use_agent:
-        investigate_with_agent(case, ctx, provider, on_step=on_step)
+        investigate_with_agent(case, ctx, provider, on_step=on_step, on_think=on_think)
     else:
         investigate_scripted(case, ctx, on_step=on_step)
     case.audit_log = ctx.audit_log  # type: ignore[attr-defined]

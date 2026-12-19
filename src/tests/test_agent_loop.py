@@ -277,3 +277,26 @@ def test_cached_replies_replay_offline(tep, tmp_path):
     strip = lambda steps: [(s["tool"], s["reason"], s["ok"], s["result"]) for s in steps]
     assert strip(replay.agent_steps) == strip(first.agent_steps)
     assert replay.conclusion["hypothesis_id"] == first.conclusion["hypothesis_id"]
+
+
+def test_each_model_step_records_latency_tokens_and_the_raw_reply(tep):
+    case, ctx = _case(tep, "idv4")
+    seen = []
+    investigate_with_agent(case, ctx, MockProvider(replies=_good_script(tep)),
+                           on_think=lambda call, of: seen.append((call, of)))
+    steps = case.agent_steps
+    assert steps and seen[: len(steps)] == [(s["call"], 14) for s in steps]
+    for s in steps:
+        assert s["by"] == "model" and s["origin"] == "live" and s["latency_s"] >= 0
+        assert json.loads(s["raw"])["tool"] == s["tool"]
+    assert case.model_source == "live: mock"
+    assert "Model: live: mock" in render(case)
+
+
+def test_a_replayed_case_says_so(tep, tmp_path):
+    first, ctx1 = _case(tep, "idv4")
+    investigate_with_agent(first, ctx1, CachingProvider(MockProvider(replies=_good_script(tep)), tmp_path))
+    again, ctx2 = _case(tep, "idv4")
+    investigate_with_agent(again, ctx2, CachingProvider(OfflineProvider(), tmp_path))
+    assert again.model_source == "replayed from cache"
+    assert all(s["origin"] == "cache" for s in again.agent_steps)

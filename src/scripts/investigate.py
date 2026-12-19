@@ -25,7 +25,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import pandas as pd  # noqa: E402
 
-from faultlab.llm.provider import make_provider  # noqa: E402
+from faultlab.llm.provider import make_provider, model_label  # noqa: E402
 from faultlab.plant import tep_dictionary  # noqa: E402
 from faultlab.plant.backends import make_simulator  # noqa: E402
 from faultlab.plant.model import DISTURBANCES, normal_runs, simulate  # noqa: E402
@@ -65,7 +65,8 @@ def run_tep(args, provider) -> int:
         print(f"No testing run {args.run} for {args.fault}; have {available}.", file=sys.stderr)
         return 2
 
-    print(f"Plant: Tennessee Eastman (recorded)   Model: {provider.name}   Mode: {args.mode}",
+    print(f"Plant: Tennessee Eastman (recorded)   Model: {model_label(provider)} ({provider.name})   "
+          f"Mode: {args.mode}",
           file=sys.stderr)
     print("Learning normal operation from 50 recorded fault-free runs...", file=sys.stderr)
     monitor, baseline = build_monitor(simulator=sim)
@@ -88,6 +89,7 @@ def run_tep(args, provider) -> int:
         out = execute_tool("suggest_unknown_cause", {}, ctx)
         print(unknown_section(threshold, best, out["data"] if out.get("ok") else None,
                               verdict=case.unknown is None))
+    print(f"\nModel: {case.model_source}")
     if not args.hide_truth:
         said = "no known mechanism fits" if abstain else (case.conclusion or {}).get("hypothesis_id")
         right = "no known mechanism fits" if args.fault not in sim.known else args.fault
@@ -149,7 +151,8 @@ def main() -> int:
         return 2
 
     provider = make_provider()
-    print(f"Plant: local CSTR   Model: {provider.name}   Mode: {args.mode}", file=sys.stderr)
+    print(f"Plant: local CSTR   Model: {model_label(provider)} ({provider.name})   Mode: {args.mode}",
+          file=sys.stderr)
     print("Learning normal operation...", file=sys.stderr)
     monitor, baseline = build_monitor()
 

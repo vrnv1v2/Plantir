@@ -85,7 +85,8 @@ def agent_run(fault: str, run: int, sim, monitor, baseline, provider, cut: float
     row = {"fault": fault, "run": run, "verdict": verdict(case), "ok": correct(fault, case, sim.known),
            "calls": len(steps), "refused": sum(not s["ok"] for s in steps), "fallback": case.fallback,
            "area": nc.get("plant_area"), "cause": nc.get("cause"),
-           "held": sum(p["held"] for p in preds), "n_pred": len(preds), "tokens": case.tokens}
+           "held": sum(p["held"] for p in preds), "n_pred": len(preds), "tokens": case.tokens,
+           "source": case.model_source}
     write_trace(case, row, cut)
     return row
 
@@ -94,7 +95,8 @@ def write_trace(case, row: dict, cut: float) -> None:
     lines = [f"FaultLab agent trace: {row['fault'].upper()} testing run {row['run']}",
              f"verdict: {row['verdict']}   correct: {row['ok']}   tool calls: {row['calls']}   "
              f"refused: {row['refused']}   fell back to scripted: {'yes, ' + row['fallback'] if row['fallback'] else 'no'}",
-             f"abstain cutoff: {cut:.2f} sigma   model tokens: {row['tokens']}", ""]
+             f"abstain cutoff: {cut:.2f} sigma   model tokens: {row['tokens']}",
+             f"model: {row['source']}", ""]
     checks = [f"  {c.name}: {c.status}" for c in case.checks]
     lines += ["Physics checks (run by code before the model's first turn):", *checks, ""]
     for s in case.agent_steps:

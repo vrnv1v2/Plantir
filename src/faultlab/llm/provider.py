@@ -33,6 +33,7 @@ class LLMReply:
     provider: str
     tokens: int = 0
     error: str | None = None
+    origin: str = "live"          # live | cache: where the text came from, for the report
 
     def json(self) -> dict | list | None:
         """Parse the first JSON object or array in the reply."""
@@ -114,14 +115,29 @@ class OpenAICompatibleProvider:
         return LLMReply(text or "", self.name, tokens=usage)
 
 
+def _cache_key(system: str, prompt: str, max_tokens: int, temperature: float) -> str:
+    import hashlib
+
+    return hashlib.sha256(json.dumps([system, prompt, max_tokens, temperature]).encode()).hexdigest()[:32]
+
+
+def _read_cached(folder: Path, key: str, name: str) -> LLMReply | None:
+    path = folder / f"{key}.json"
+    if not path.exists():
+        return None
+    stored = json.loads(path.read_text(encoding="utf-8"))
+    return LLMReply(stored["text"], name, tokens=int(stored.get("tokens", 0)), origin="cache")
+
+
 @dataclass
 class CachingProvider:
     """Replays a stored reply when the same prompt comes again; stores new ones.
 
-    FAULTLAB_LLM_CACHE=<folder> turns it on. The key is the system prompt, the
-    prompt and the sampling settings, so a demo case recorded once with a model
-    replays exactly, offline. A prompt not in the cache goes to the wrapped
-    provider (which, offline, returns an error, and the loop falls back).
+    FAULTLAB_LLM_CACHE=<folder> turns it on, and nothing else does: without it
+    every call goes to the model. The key is the system prompt, the prompt and
+    the sampling settings, so a demo case recorded once with a model replays
+    exactly, offline. A prompt not in the cache goes to the wrapped provider
+    (which, offline, returns an error, and the loop falls back).
     """
 
     inner: Provider
@@ -134,20 +150,26 @@ class CachingProvider:
 
     def complete(self, prompt: str, *, system: str = "", max_tokens: int = 1200,
                  temperature: float = 0.2) -> LLMReply:
-        import hashlib
-
-        key = hashlib.sha256(json.dumps([system, prompt, max_tokens, temperature]).encode()).hexdigest()
-        path = self.folder / f"{key[:32]}.json"
-        if path.exists():
-            stored = json.loads(path.read_text(encoding="utf-8"))
+        key = _cache_key(system, prompt, max_tokens, temperature)
+        stored = _read_cached(self.folder, key, self.name)
+        if stored is not None:
             self.hits += 1
-            return LLMReply(stored["text"], self.name, tokens=int(stored.get("tokens", 0)))
+            return stored
         reply = self.inner.complete(prompt, system=system, max_tokens=max_tokens, temperature=temperature)
         if not reply.error and reply.text.strip():
             self.folder.mkdir(parents=True, exist_ok=True)
-            path.write_text(json.dumps({"text": reply.text, "tokens": reply.tokens,
-                                        "provider": self.inner.name}), encoding="utf-8")
+            (self.folder / f"{key}.json").write_text(
+                json.dumps({"text": reply.text, "tokens": reply.tokens, "provider": self.inner.name}),
+                encoding="utf-8")
         return reply
+
+
+def model_label(provider) -> str:
+    """The model's name for a report: LLM_MODEL for a live endpoint, else the provider's name."""
+    inner = getattr(provider, "inner", None)
+    if inner is not None:
+        return model_label(inner)
+    return str(getattr(provider, "model", "") or getattr(provider, "name", "") or "unknown")
 
 
 SRC = Path(__file__).resolve().parents[2]
