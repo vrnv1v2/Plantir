@@ -40,7 +40,7 @@ import pandas as pd  # noqa: E402
 
 from faultlab.knowledge.corpus import Corpus  # noqa: E402
 from faultlab.llm.provider import (  # noqa: E402
-    CachingProvider, ReplayOnFailureProvider, make_provider, model_label,
+    CachingProvider, ReplayOnFailureProvider, case_cache, case_name, make_provider, model_label,
 )
 from faultlab.orchestrator import MAX_TOOL_CALLS, investigate  # noqa: E402
 from faultlab.plant import catalog, model, tep_dictionary  # noqa: E402
@@ -51,7 +51,8 @@ from faultlab.science.design import separation  # noqa: E402
 from faultlab.science.detect import PCAMonitor, recorded_monitor  # noqa: E402
 from faultlab.tools.registry import ToolContext, execute_tool  # noqa: E402
 
-PAGE = Path(__file__).resolve().parent / "index.html"
+PAGE = Path(__file__).resolve().parent / "index.html"          # the animated investigation
+CLASSIC = Path(__file__).resolve().parent / "classic.html"     # the detailed screen
 PLANT_NAMES = {"cstr": "Local simulator (small reactor unit)", "tep": "Tennessee Eastman (recorded data)"}
 # What the page offers. The CSTR stays runnable through the API (and its tests),
 # but the page shows only the recorded plant.
@@ -99,7 +100,7 @@ def model_status() -> dict:
     inner = getattr(provider, "inner", provider)
     live = getattr(inner, "name", "offline") != "offline"
     cached = isinstance(provider, CachingProvider) and provider.folder.is_dir() \
-        and any(provider.folder.glob("*.json"))
+        and any(provider.folder.rglob("*.json"))
     if live:
         note = ("A language model is connected and called live: it chooses each step; code runs and "
                 f"judges every one. A call that fails or takes over {LIVE_TIMEOUT_S:g} s is replayed from "
@@ -277,7 +278,8 @@ class Job:
                 observed = model.simulate(self.fault, seed=self.run, hours=24.0, onset_hours=8.0)
                 simulator = LocalPlantSimulator(hours=24.0, onset_hours=8.0)
 
-            provider = PROVIDER_FACTORY() if self.mode == "agent" else None
+            provider = case_cache(PROVIDER_FACTORY(), case_name(self.plant, self.fault, self.run)) \
+                if self.mode == "agent" else None
             self.model = model_label(provider) if provider else ""
             if provider is not None:
                 cached = isinstance(provider, CachingProvider)
@@ -383,8 +385,56 @@ class Job:
                 "origin": st.get("origin", "live"), "live_error": st.get("live_error"),
                 "raw": st.get("raw", "")}
 
+    def _info(self, tool: str, ok: bool, data: dict, case) -> dict | None:
+        """The numbers a stage of the animated page draws, straight from the tool's result."""
+        if not ok:
+            return None
+        if tool == "run_physics_checks":
+            return {"checks": [{"name": c["name"].replace("_", " "), "status": c["status"],
+                                "message": c["message"]} for c in data.get("checks", [])]}
+        if tool == "search_literature":
+            return {"query": data.get("query", ""),
+                    "passages": [{"title": p.get("title", ""), "text": p.get("text", "")[:220]}
+                                 for p in data.get("passages", [])[:5]]}
+        if tool == "classify" and data.get("available"):
+            return {"ranking": data["ranking"][:3]}
+        if tool == "propose_hypothesis" and data.get("accepted"):
+            h = case.hypotheses[data["id"]]
+            doc = case.corpus.get(h.citations[0].source_id) if h.citations else None
+            return {"id": h.id, "label": label(self.plant, h.id), "prior": round(h.prior, 3),
+                    "source": doc.title if doc else ""}
+        if tool == "screen_hypotheses":
+            return {"ruled_out": [{"id": r["id"], "label": label(self.plant, r["id"]),
+                                   "reason": r["reason"].split(": ", 1)[-1]} for r in data.get("ruled_out", [])]}
+        if tool == "run_experiment":
+            cut = cutoff(case)
+            return {"id": data["hypothesis_id"], "label": label(self.plant, data["hypothesis_id"]),
+                    "distance": data["distance_sigma"], "cutoff": round(cut, 2),
+                    "passes": data["distance_sigma"] <= cut,
+                    "runs_compared": data.get("recorded_runs_compared"),
+                    "best_run": data.get("best_matching_recorded_run"),
+                    "worst": [{"key": w["variable"], "name": name(w["variable"]), "off": w["off_by_sigma"]}
+                              for w in data.get("worst_variables", [])[:3]]}
+        if tool == "declare_unknown":
+            return {"tested": data.get("tested", {}), "nearest": data.get("nearest"),
+                    "cutoff": data.get("cutoff_sigma")}
+        if tool == "conclude":
+            return {"id": data["hypothesis_id"], "label": label(self.plant, data["hypothesis_id"]),
+                    "distance": data.get("distance_sigma")}
+        if tool == "propose_new_cause":
+            return {"area": data.get("plant_area"), "cause": data.get("cause"),
+                    "predictions": [{"key": q["variable"], "name": name(q["variable"]), "direction": q["direction"]}
+                                    for q in data.get("predictions", [])]}
+        if tool == "test_predictions":
+            return {"rows": [{"key": r["variable"], "name": name(r["variable"]), "direction": r["direction"],
+                              "held": r["held"], "mean": r["window_mean_sigma"],
+                              "spread": r.get("window_spread_ratio")} for r in data.get("predictions", [])],
+                    "rule": data.get("rule", "")}
+        return None
+
     def _tool_event(self, tool: str, result: dict, case) -> None:
         who = self._who(tool, case)
+        who["info"] = self._info(tool, bool(result.get("ok")), result.get("data") or {}, case)
         ok = result.get("ok", False)
         data = result.get("data") or {}
         belief = [{"id": h, "label": label(self.plant, h), "p": round(p, 4)}
@@ -739,6 +789,41 @@ def options() -> dict:
             "modes": model_status()}
 
 
+def preview(demo_id: str) -> dict:
+    """What the plant's instruments and the alarm show for a demo case, before any investigation.
+
+    The readings of the run, standardised by normal operation, and the dynamic
+    PCA monitor's alarm: when it fired and which readings it blamed. The same
+    monitor the investigation uses, so its alarm is the one the agent starts
+    from. Never the fault, the file or the onset the case was recorded with.
+    """
+    demo = DEMOS.get(demo_id)
+    if demo is None:
+        raise ValueError("unknown demo")
+    sim, monitor, _ = RES.plant("tep")
+    observed = sim.load_case(demo["fault"], demo["run"])
+    alarm = monitor.detect(observed)
+    norm = monitor.norm
+    mean = pd.Series(norm["mean"], index=norm["columns"])
+    std = pd.Series(norm["std"], index=norm["columns"]).replace(0, 1.0)
+    z = (observed[norm["columns"]] - mean) / std
+    tops = alarm.top_variables(5) if alarm.fired else []
+    at = alarm.onset_index if alarm.fired else None
+    return {
+        "hours": _round(observed.index, 3),
+        "columns": list(norm["columns"]),
+        "alarm": {"fired": alarm.fired, "hours": round(alarm.onset_hours, 3) if alarm.fired else None,
+                  "step": at, "t2_limit": round(alarm.t2_limit, 3), "spe_limit": round(alarm.spe_limit, 3)},
+        "series": [{"key": k, "name": name(k), "unit": unit(k), "z": _round(z[k], 3)} for k, _ in tops[:2]],
+        "top": [{"key": k, "name": name(k), "unit": unit(k),
+                 "area": lookup(k).unit_of_plant if lookup(k) else "", "share": round(float(v), 4),
+                 "sigma": round(float(alarm.deviations.get(k, 0.0)), 2),
+                 "normal": round(float(mean[k]), 3),
+                 "now": round(float(observed[k].iloc[at]), 3) if at is not None else None}
+                for k, v in tops],
+    }
+
+
 def new_job(body: dict) -> Job:
     mode = body.get("mode") or model_status()["default"]
     if mode not in ("agent", "scripted"):
@@ -795,6 +880,13 @@ class Handler(BaseHTTPRequestHandler):
         qs = parse_qs(url.query)
         if url.path in ("/", "/index.html"):
             return self._send(200, PAGE.read_bytes(), "text/html; charset=utf-8")
+        if url.path in ("/classic", "/classic.html"):
+            return self._send(200, CLASSIC.read_bytes(), "text/html; charset=utf-8")
+        if url.path == "/api/preview":
+            try:
+                return self._send(200, preview((qs.get("demo") or [""])[0]))
+            except ValueError as exc:
+                return self._send(400, {"error": str(exc)})
         if url.path == "/api/options":
             return self._send(200, options())
         job = self._job(qs)

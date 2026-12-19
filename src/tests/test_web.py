@@ -240,11 +240,33 @@ def test_panel_shows_both_sides_and_reveal_marks_them(base, monkeypatch, demo, x
 
 
 def test_page_has_the_mode_switch_and_both_panels(base):
-    with urllib.request.urlopen(base + "/", timeout=30) as r:
+    with urllib.request.urlopen(base + "/classic", timeout=30) as r:
         page = r.read().decode("utf-8")
     for text in ("Agent (LLM)", "Scripted", "Classifier (XGBoost)", "Hypothesis tested against the readings",
                  "Engineer: start here", 'id="vs"', "k-refused", "✗ wrong", "✓ right"):
         assert text in page, text
+
+
+def test_the_animated_page_reads_everything_from_the_server(base):
+    with urllib.request.urlopen(base + "/", timeout=30) as r:
+        page = r.read().decode("utf-8")
+    for text in ("/api/preview", "/api/run", "/api/events", "/api/result", "/api/reveal", "/api/approve",
+                 "Show model reply", "Classifier (XGBoost)", 'href="/classic"'):
+        assert text in page, text
+    # No scripted case data: no fault rows, invented sensor values or a fixed cutoff in the page.
+    for text in ("const ROWS", "const SENS", "const DOCS", "makeSeries", "THR =", "idv7", "idv11"):
+        assert text not in page, text
+
+
+def test_preview_is_the_recorded_run_and_names_no_hidden_fault(base):
+    pre = _get(f"{base}/api/preview?demo=hidden")
+    assert pre["alarm"]["fired"] and 8.0 <= pre["alarm"]["hours"] < 12.0
+    assert len(pre["hours"]) == len(pre["series"][0]["z"]) and len(pre["columns"]) == 52
+    assert len(pre["top"]) == 5 and all(r["key"] in pre["columns"] for r in pre["top"])
+    text = json.dumps(pre).lower()
+    assert "idv7" not in text and "idv 7" not in text and "header pressure" not in text
+    with pytest.raises(urllib.error.HTTPError):
+        _get(f"{base}/api/preview?demo=nope")
 
 
 def test_options_default_to_scripted_without_a_model(base):
@@ -288,6 +310,22 @@ def test_a_failed_live_call_is_replayed_and_marked(base, monkeypatch, tmp_path):
     steps = [e for e in events if e.get("by") == "model"]
     assert steps and all(e["origin"] == "cache" and e["live_error"] == "offline" for e in steps)
     assert res["fallback"] is None and res["model_source"] == "replayed from cache"
+
+
+def test_each_demo_replays_its_own_recordings(base, monkeypatch, tmp_path):
+    """Every case's first prompt is the same; recordings must not answer another case's call."""
+    from faultlab.llm.provider import CachingProvider, OfflineProvider, ReplayOnFailureProvider
+
+    for demo in ("known", "hidden"):
+        monkeypatch.setattr(web, "PROVIDER_FACTORY",
+                            lambda d=demo: CachingProvider(MockProvider(replies=SCRIPTS[d]()), tmp_path))
+        _run(base, {"demo": demo, "mode": "agent"})
+    monkeypatch.setattr(web, "PROVIDER_FACTORY", lambda: ReplayOnFailureProvider(OfflineProvider(), tmp_path))
+    for demo in ("known", "hidden"):
+        _, events, res = _run(base, {"demo": demo, "mode": "agent"})
+        steps = [e for e in events if e.get("by") == "model"]
+        assert steps and all(e["origin"] == "cache" for e in steps), demo
+        assert res["fallback"] is None, demo
 
 
 def test_the_web_provider_is_live_with_a_time_limit(monkeypatch):
