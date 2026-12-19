@@ -307,11 +307,12 @@ class Job:
             self._fallback_event(case)
             self.case = case
             self.ctx = ToolContext(case=case, actor="operator:web", audit_log=list(case.audit_log))
-            if case.conclusion:
+            if case.conclusion or case.unknown:
                 out = execute_tool("recommend_actions", {}, self.ctx)
                 self.actions = out["data"]["actions"] if out.get("ok") else []
                 self.emit("actions", f"Recommended {len(self.actions)} action(s)",
-                          "Actions that change the plant wait for an operator's approval.")
+                          "Actions that change the plant wait for an operator's approval." if case.conclusion
+                          else "No known mechanism fits: inspection and escalation only; nothing changes the plant.")
             if self.plant == "tep":
                 out = execute_tool("classify", {}, self.ctx)
                 data = out.get("data") or {}

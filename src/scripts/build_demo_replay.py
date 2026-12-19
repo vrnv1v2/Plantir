@@ -134,7 +134,8 @@ def parse_trace(path: Path) -> dict:
     cutoff = _num(r"abstain cutoff: ([\d.]+)", text) or 2.11
     checks = re.findall(r"^  (\w+): (consistent|inconsistent|inconclusive)$", text, flags=re.M)
     steps = []
-    for m in re.finditer(r"^\[\s*(\d+)\] (\w+)(  \[REFUSED\])?\n\s+reason: (.*)\n\s+result: (.*)$", text, flags=re.M):
+    for m in re.finditer(r"^\[\s*(\d+)\] (\w+)(  \[REFUSED\])?(?:  \[by the system\])?\n\s+reason: (.*)\n"
+                         r"\s+result: (.*)$", text, flags=re.M):
         n, tool, refused, reason, result = m.groups()
         s = summarise(tool, result, cutoff)
         if refused:

@@ -27,7 +27,8 @@ def render(case: Investigation, show_notebook: bool = True) -> str:
     if case.agent_steps:
         add(f"\nAGENT STEPS  (the model chose each tool; code ran it and made every numerical call)")
         for st in case.agent_steps:
-            add(f"  {st['call']:2}. {st['tool']}" + ("" if st["ok"] else "  [REFUSED]"))
+            add(f"  {st['call']:2}. {st['tool']}" + ("" if st["ok"] else "  [REFUSED]")
+                + ("  [by the system]" if st.get("by") == "code" else ""))
             if st["reason"]:
                 add(f"      why:    {_wrap(st['reason'], 62, indent=14)}")
             add(f"      result: {_wrap(st['result'][:240], 62, indent=14)}")

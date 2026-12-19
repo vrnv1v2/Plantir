@@ -55,6 +55,11 @@ def _propose(tep, ctx, fid, label):
     assert out["ok"] and out["data"]["accepted"], out
 
 
+def _model(steps):
+    """The steps the model chose; the reserved last call is the loop's own."""
+    return [s for s in steps if s.get("by", "model") == "model"]
+
+
 def _call(name, reason="", **kw):
     return json.dumps({"tool": name, "input": kw, "reason": reason or f"call {name}"})
 
@@ -232,12 +237,28 @@ def test_invalid_output_hands_over(tep):
     assert case.conclusion is not None
 
 
-def test_the_call_budget_is_fourteen(tep):
+def test_the_call_budget_is_fourteen_with_the_last_kept_for_recommend_actions(tep):
     case, ctx = _case(tep, "idv4")
     model = MockProvider(replies=[_call("get_alarm")] * 20)
     investigate_with_agent(case, ctx, model)
-    assert len(case.agent_steps) == 14 and len(model.calls) == 14
-    assert case.fallback and "14 tool calls" in case.fallback
+    # Thirteen model calls; no verdict, so the scripted investigator finishes the case.
+    assert len(case.agent_steps) == 13 and len(model.calls) == 13
+    assert case.fallback and "13 tool calls without reaching a verdict" in case.fallback
+    assert "Reach a verdict now" in model.calls[12] and "Reach a verdict now" not in model.calls[11]
+    assert "12 of 14" in model.calls[12]
+    assert case.conclusion or case.unknown
+    assert any(r.tool == "recommend_actions" and r.outcome == "ok" for r in ctx.audit_log)
+
+
+def test_a_verdict_at_the_deadline_gets_the_reserved_last_call(tep):
+    script = _good_script(tep)
+    pad = [_call("get_belief", "Where do things stand?")] * (13 - len(script))
+    case, ctx = _case(tep, "idv4")
+    investigate_with_agent(case, ctx, MockProvider(replies=pad + script))
+    assert case.fallback is None and case.conclusion["hypothesis_id"] == "idv4"
+    last = case.agent_steps[-1]
+    assert last["tool"] == "recommend_actions" and last["by"] == "code" and last["ok"] and last["call"] <= 14
+    assert len(case.agent_steps) <= 14
 
 
 def test_the_unknown_route_ends_on_tested_predictions(tep):
@@ -254,7 +275,14 @@ def test_the_unknown_route_ends_on_tested_predictions(tep):
     investigate_with_agent(case, ctx, MockProvider(replies=script))
     assert case.fallback is None and case.conclusion is None
     assert case.unknown and case.new_cause["test"]["share_held"] is not None
-    assert ctx.audit_log[-1].tool == "recommend_actions"
+    assert ctx.audit_log[-1].tool == "recommend_actions" and ctx.audit_log[-1].outcome == "ok"
+    last = case.agent_steps[-1]
+    assert last["tool"] == "recommend_actions" and last["by"] == "code"
+    actions = json.loads(last["result"])["actions"]
+    assert actions and not any(a["changes_the_plant"] for a in actions)
+    assert any("inspect" in a["action"] for a in actions) and any("engineer" in a["action"] for a in actions)
+    assert case.new_cause["plant_area"] in actions[0]["action"]
+    assert not any(r.tool == "apply_action" for r in ctx.audit_log)
     assert "NO KNOWN MECHANISM FITS" in render(case, show_notebook=False)
 
 
@@ -273,7 +301,7 @@ def test_cached_replies_replay_offline(tep, tmp_path):
     replay, ctx2 = _case(tep, "idv4")
     cached = CachingProvider(OfflineProvider(), tmp_path)
     investigate_with_agent(replay, ctx2, cached)
-    assert replay.fallback is None and cached.hits == len(first.agent_steps)
+    assert replay.fallback is None and cached.hits == len(_model(first.agent_steps))
     strip = lambda steps: [(s["tool"], s["reason"], s["ok"], s["result"]) for s in steps]
     assert strip(replay.agent_steps) == strip(first.agent_steps)
     assert replay.conclusion["hypothesis_id"] == first.conclusion["hypothesis_id"]
@@ -284,8 +312,8 @@ def test_each_model_step_records_latency_tokens_and_the_raw_reply(tep):
     seen = []
     investigate_with_agent(case, ctx, MockProvider(replies=_good_script(tep)),
                            on_think=lambda call, of: seen.append((call, of)))
-    steps = case.agent_steps
-    assert steps and seen[: len(steps)] == [(s["call"], 14) for s in steps]
+    steps = _model(case.agent_steps)
+    assert steps and seen == [(s["call"], 14) for s in steps]
     for s in steps:
         assert s["by"] == "model" and s["origin"] == "live" and s["latency_s"] >= 0
         assert json.loads(s["raw"])["tool"] == s["tool"]
@@ -299,7 +327,7 @@ def test_a_replayed_case_says_so(tep, tmp_path):
     again, ctx2 = _case(tep, "idv4")
     investigate_with_agent(again, ctx2, CachingProvider(OfflineProvider(), tmp_path))
     assert again.model_source == "replayed from cache"
-    assert all(s["origin"] == "cache" for s in again.agent_steps)
+    assert all(s["origin"] == "cache" for s in _model(again.agent_steps))
 
 
 class _Slow:
@@ -341,7 +369,7 @@ def test_failed_live_calls_replay_when_recorded_and_hand_over_when_not(tep, tmp_
     replayed, ctx2 = _case(tep, "idv4")
     investigate_with_agent(replayed, ctx2, ReplayOnFailureProvider(OfflineProvider(), tmp_path))
     assert replayed.fallback is None and replayed.conclusion["hypothesis_id"] == "idv4"
-    assert all(s["origin"] == "cache" and s["live_error"] == "offline" for s in replayed.agent_steps)
+    assert all(s["origin"] == "cache" and s["live_error"] == "offline" for s in _model(replayed.agent_steps))
     assert replayed.model_source == "replayed from cache"
     assert sorted(tmp_path.glob("*.json")) == files          # replaying never records
     empty = tmp_path / "empty"

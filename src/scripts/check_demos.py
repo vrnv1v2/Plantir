@@ -100,7 +100,8 @@ def write_trace(case, row: dict, cut: float) -> None:
     checks = [f"  {c.name}: {c.status}" for c in case.checks]
     lines += ["Physics checks (run by code before the model's first turn):", *checks, ""]
     for s in case.agent_steps:
-        lines.append(f"[{s['call']:>2}] {s['tool']}{'' if s['ok'] else '  [REFUSED]'}")
+        lines.append(f"[{s['call']:>2}] {s['tool']}{'' if s['ok'] else '  [REFUSED]'}"
+                     f"{'  [by the system]' if s.get('by') == 'code' else ''}")
         lines.append(f"     reason: {s['reason']}")
         lines.append(f"     result: {s['result']}")
         lines.append("")

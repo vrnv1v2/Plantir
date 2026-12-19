@@ -162,9 +162,7 @@ class ApplyArgs(BaseModel):
 def recommend_actions(_: Empty, ctx: ToolContext) -> dict:
     case = ctx.case
     if not case.conclusion and case.unknown:
-        return {"cause": None, "actions": [],
-                "note": "No known mechanism fits, so no action is on file. Refer it to the process "
-                        "engineer; nothing is changed on the plant."}
+        return _unknown_actions(case)
     if not case.conclusion:
         raise ToolError("There is no concluded cause yet. Finish the diagnosis first.")
 
@@ -202,6 +200,46 @@ def recommend_actions(_: Empty, ctx: ToolContext) -> dict:
             for o in options
         ],
         "note": "Every action that changes the plant waits for an operator. FaultLab advises; it does not act.",
+    }
+
+
+def _unknown_actions(case) -> dict:
+    """When no known mechanism fits: where to look and whom to call. Nothing that changes the plant.
+
+    No corrective action is on file for a cause nobody has named, and inventing
+    one would be guessing with the plant. So the steps are inspection and
+    escalation only, pointed at the proposed plant area if the agent proposed a
+    cause, else at the units of the readings the alarm blamed.
+    """
+    from faultlab.plant.dictionary import lookup
+
+    blamed = [k for k, _ in case.alarm.top_variables(3)] if case.alarm and case.alarm.fired else []
+    names = [lookup(k).label if lookup(k) else k for k in blamed]
+    nc = case.new_cause or {}
+    if nc.get("plant_area"):
+        area = nc["plant_area"]
+    else:
+        units = [lookup(k).unit_of_plant for k in blamed if lookup(k)]
+        area = max(set(units), key=units.count) if units else "the plant"
+    unknown = case.unknown or {}
+    nearest, tested = unknown.get("nearest"), unknown.get("tested") or {}
+    steps = [
+        f"Send a field operator to inspect the {area} area" + (f", starting with: {', '.join(names)}" if names else ""),
+        "Call the process engineer: no known mechanism fits"
+        + (f" (nearest known fault {nearest}, {tested[nearest]:.2f} sigma away, past the "
+           f"{unknown.get('cutoff_sigma', 0):.2f} sigma cutoff)" if nearest in tested else ""),
+    ]
+    test = nc.get("test")
+    if test:
+        held = sum(p["held"] for p in test["predictions"])
+        steps.append(f"Check the proposed cause on site: {nc.get('cause', '')} "
+                     f"({held} of {len(test['predictions'])} predictions held; untested on the plant)")
+    return {
+        "cause": None,
+        "actions": [{"action": a, "changes_the_plant": False, "addresses_the_cause": False,
+                     "approval": "no plant change"} for a in steps],
+        "note": "No known mechanism fits, so no corrective action is on file. These steps inspect and "
+                "escalate; none of them changes the plant.",
     }
 
 

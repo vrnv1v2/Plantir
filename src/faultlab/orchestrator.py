@@ -182,6 +182,13 @@ def _explain(case: Investigation, hid: str) -> str:
 # Agent investigator: a model picks the tools, code runs and judges every one.
 # --------------------------------------------------------------------------- #
 MAX_TOOL_CALLS = 14
+# The last call is reserved for recommend_actions, made by the loop once a
+# verdict is reached; from DEADLINE calls used, the model is told to reach one.
+DEADLINE = MAX_TOOL_CALLS - 2
+DEADLINE_NOTE = ("You have used {used} of {total} tool calls. Reach a verdict now: conclude a tested fault "
+                 "that passes the cutoff, or call declare_unknown (then propose_new_cause and "
+                 "test_predictions if calls remain). The last call is reserved for recommend_actions, "
+                 "which the system makes.")
 # Reasoning models spend part of this budget before the visible reply; at 600 the
 # longest call (propose_new_cause with its predictions) was cut off mid-JSON.
 MAX_TOKENS_PER_CALL = 2000
@@ -234,8 +241,11 @@ def investigate_with_agent(case: Investigation, ctx: ToolContext, provider: Prov
     history: list[str] = []
     calls = 0
 
-    while calls < max_calls:
-        prompt = (f"Tools:\n{catalogue}\n\nTool calls used: {calls} of {max_calls}.\n\n"
+    model_calls = max_calls - 1          # the last one is recommend_actions, made below
+    while calls < model_calls:
+        deadline = (DEADLINE_NOTE.format(used=calls, total=max_calls) + "\n\n"
+                    if calls >= max_calls - 2 else "")
+        prompt = (f"Tools:\n{catalogue}\n\nTool calls used: {calls} of {max_calls}.\n\n" + deadline +
                   "What has happened so far:\n" + ("\n\n".join(history) or "(nothing yet)") +
                   f"\n\n{REPLY_FORMAT}")
         if on_think is not None:
@@ -279,15 +289,32 @@ def investigate_with_agent(case: Investigation, ctx: ToolContext, provider: Prov
             if out:
                 history.append("Physics checks (run by the system): ruled out "
                                + "; ".join(f"{r['id']}: {r['reason']}" for r in out))
+        if ok and name == "recommend_actions":
+            break
         if case.conclusion or (case.unknown and case.new_cause and case.new_cause.get("test")):
             break
-    else:
-        return _hand_over(case, ctx, f"the model used all {max_calls} tool calls without finishing", on_step)
 
-    if not any(st["tool"] == "recommend_actions" and st["ok"] for st in case.agent_steps):
-        code_call("recommend_actions")
+    if not (case.conclusion or case.unknown):
+        why = (f"the model used {calls} tool calls without reaching a verdict"
+               if calls >= model_calls else "the model stopped without reaching a verdict")
+        return _hand_over(case, ctx, why, on_step)
+
+    _reserved_last_call(case, ctx, calls, code_call)
     case.note("agent", f"The model used {case.tokens} tokens over {calls} tool calls.", tokens=case.tokens)
     return case
+
+
+def _reserved_last_call(case: Investigation, ctx: ToolContext, calls: int, code_call) -> None:
+    """recommend_actions, once the verdict is in: the call the budget keeps back for it."""
+    if any(st["tool"] == "recommend_actions" and st["ok"] for st in case.agent_steps):
+        return
+    result = code_call("recommend_actions")
+    ok = bool(result.get("ok"))
+    shown = json.dumps(result.get("data") if ok else result.get("error"), default=str)[:RESULT_CHARS]
+    case.agent_steps.append({"call": calls + 1, "tool": "recommend_actions", "input": {}, "ok": ok,
+                             "reason": "Reserved last call: the system asks for the recommended actions "
+                                       "once a verdict is reached.",
+                             "result": shown, "by": "code"})
 
 
 def _hand_over(case: Investigation, ctx: ToolContext, why: str, on_step) -> Investigation:
@@ -297,6 +324,12 @@ def _hand_over(case: Investigation, ctx: ToolContext, why: str, on_step) -> Inve
     ctx.allowed = None
     ctx.actor = "agent:scripted"
     investigate_scripted(case, ctx, on_step=on_step)
+    # The scripted investigator recommends only after a conclusion; an unknown
+    # verdict still gets its safe, non-plant-changing steps.
+    if case.unknown and not any(r.tool == "recommend_actions" and r.outcome == "ok" for r in ctx.audit_log):
+        result = execute_tool("recommend_actions", {}, ctx)
+        if on_step is not None:
+            on_step("recommend_actions", result, case)
     case.note("agent", f"The model used {case.tokens} tokens before the hand-over.", tokens=case.tokens)
     return case
 
