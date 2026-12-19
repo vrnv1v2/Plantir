@@ -210,7 +210,8 @@ def main() -> int:
     html = TEMPLATE.replace("/*DATA*/null", json.dumps(data, ensure_ascii=False))
     OUT.parent.mkdir(parents=True, exist_ok=True)
     OUT.write_text(html, encoding="utf-8")
-    print(f"wrote {OUT.relative_to(SRC.parent).as_posix()} ({len(html) // 1024} KB): "
+    where = OUT.relative_to(SRC.parent).as_posix() if OUT.is_relative_to(SRC.parent) else str(OUT)
+    print(f"wrote {where} ({len(html) // 1024} KB): "
           + ", ".join(f"{c['fault']} run {c['run']} ({len(c['steps'])} steps)" for c in cases))
     return 0
 
