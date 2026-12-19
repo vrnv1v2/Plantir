@@ -420,3 +420,79 @@ def test_the_model_sees_masked_passages_and_can_still_cite_them(tep):
     assert not bad["ok"] and "quote was not found" in bad["error"]["message"]
     # Only what the model is shown is masked: the corpus itself is untouched.
     assert any("alias 11,14" in p.text for p in tep.corpus.search("reactor cooling water inlet temperature step", k=10))
+
+
+# ------------------------------------------------------ predictions: varies
+def _synthetic(edits):
+    """A flat normal run with `edits(df, std)` applied to the evidence window (alarm step 50)."""
+    norm = default_norm()
+    mean, std = pd.Series(norm["mean"], index=norm["columns"]), pd.Series(norm["std"], index=norm["columns"])
+    df = pd.DataFrame(np.tile(mean.to_numpy(), (100, 1)), columns=norm["columns"],
+                      index=pd.Index(np.arange(100) * 0.05, name="hours_elapsed"))
+    edits(df, std, slice(45, 65))
+    return df
+
+
+def _test(df, predictions):
+    case = SimpleNamespace(observed=df, alarm=SimpleNamespace(fired=True, onset_index=50),
+                           new_cause={"predictions": predictions, "test": None}, note=lambda *a, **k: None)
+    out = execute_tool("test_predictions", {}, ToolContext(case=case))
+    assert out["ok"], out
+    return {p["variable"]: p for p in out["data"]["predictions"]}, out["data"]
+
+
+def test_varies_holds_when_the_window_spread_is_over_twice_normal():
+    def edits(df, std, w):
+        swing = np.where(np.arange(20) % 2, 1.0, -1.0)            # mean 0, std about 1x the amplitude
+        df.iloc[w, df.columns.get_loc("xmeas_21")] += 3.0 * swing * std["xmeas_21"]   # spread ~3x
+        df.iloc[w, df.columns.get_loc("xmv_10")] += 1.5 * swing * std["xmv_10"]       # ~1.5x: not enough
+        df.iloc[w, df.columns.get_loc("xmeas_9")] += 3.0 * std["xmeas_9"]             # a step, no spread
+    rows, data = _test(_synthetic(edits), [
+        {"variable": "xmeas_21", "direction": "varies"},
+        {"variable": "xmv_10", "direction": "varies"},
+        {"variable": "xmeas_9", "direction": "varies"},
+        {"variable": "xmeas_7", "direction": "varies"}])
+    assert rows["xmeas_21"]["held"] and rows["xmeas_21"]["window_spread_ratio"] > 2
+    assert not rows["xmv_10"]["held"] and 1 < rows["xmv_10"]["window_spread_ratio"] < 2
+    assert not rows["xmeas_9"]["held"]                              # moved, but did not fluctuate
+    assert not rows["xmeas_7"]["held"] and rows["xmeas_7"]["window_spread_ratio"] == 0
+    # A fluctuating reading has a window mean near zero: up or down would have failed it.
+    assert abs(rows["xmeas_21"]["window_mean_sigma"]) < 2
+    assert "varies held if the window's spread is over 2x normal" in data["rule"]
+
+
+def test_up_and_down_keep_the_two_sigma_rule_alongside_varies():
+    def edits(df, std, w):
+        df.iloc[w, df.columns.get_loc("xmeas_9")] += 2.5 * std["xmeas_9"]
+        df.iloc[w, df.columns.get_loc("xmv_10")] -= 1.9 * std["xmv_10"]
+    rows, _ = _test(_synthetic(edits), [{"variable": "xmeas_9", "direction": "up"},
+                                        {"variable": "xmv_10", "direction": "down"},
+                                        {"variable": "xmeas_21", "direction": "varies"}])
+    assert rows["xmeas_9"]["held"] and not rows["xmv_10"]["held"] and not rows["xmeas_21"]["held"]
+
+
+def test_propose_new_cause_accepts_varies_and_nothing_else(tep):
+    case, ctx = _declared(tep)
+    bad = execute_tool("propose_new_cause", {**NEW, "predictions": [
+        {"variable": "xmeas_9", "direction": "sideways"}, {"variable": "xmv_10", "direction": "up"},
+        {"variable": "xmeas_21", "direction": "down"}]}, ctx)
+    assert not bad["ok"] and bad["error"]["code"] == "invalid_input"
+    ok = execute_tool("propose_new_cause", {**NEW, "predictions": [
+        {"variable": "xmeas_9", "direction": "varies"}, {"variable": "xmv_10", "direction": "up"},
+        {"variable": "xmeas_21", "direction": "down"}]}, ctx)
+    assert ok["ok"] and ok["data"]["predictions"][0]["direction"] == "varies"
+
+
+def test_get_alarm_gives_the_window_mean_and_spread_it_tests_on(tep):
+    from faultlab.agents import AGENT_PROMPT
+    from faultlab.science.evidence import evidence
+
+    case, ctx = _case(tep, "idv4", 1)
+    out = execute_tool("get_alarm", {}, ctx)["data"]
+    feats = evidence(case.observed, case.alarm.onset_index, norm=case.monitor.norm)["features"]
+    for r in out["top_readings"]:
+        assert r["window_mean_sigma"] == pytest.approx(feats.at[r["variable"], "mean"], abs=0.006)
+        assert r["window_spread_ratio"] == pytest.approx(feats.at[r["variable"], "std"], abs=0.006)
+        assert r["size_sigma"] == pytest.approx(abs(case.alarm.deviations[r["variable"]]), abs=0.006)
+    assert "tested on the window" in out["note"] and "not the alarm moment" in get_tool("get_alarm").description
+    assert "predict 'varies'" in AGENT_PROMPT

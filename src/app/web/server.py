@@ -497,7 +497,8 @@ class Job:
             weak = " Weak: under half held." if rows and held / len(rows) < 0.5 else ""
             self.emit("experiment", f"Tested the new cause: {held} of {len(rows)} predictions held",
                       "; ".join(f"{name(r['variable'])} {r['direction']}: {'held' if r['held'] else 'failed'} "
-                                f"({r['window_mean_sigma']:+.1f} sigma)" for r in rows) + "." + weak, **who)
+                                + (f"(spread {r.get('window_spread_ratio', 0):.1f}x normal)" if r["direction"] == "varies"
+                                   else f"({r['window_mean_sigma']:+.1f} sigma)") for r in rows) + "." + weak, **who)
         elif tool == "recommend_actions":
             self.emit("actions", f"Looked up {len(data.get('actions', []))} recommended action(s)",
                       data.get("note", ""), **who)
@@ -666,7 +667,8 @@ class Job:
                 "area": nc["plant_area"], "cause": nc["cause"], "reasoning": nc.get("reasoning", ""),
                 "predictions": [{"variable": r["variable"], "name": name(r["variable"]),
                                  "direction": r["direction"], "held": r["held"],
-                                 "sigma": r["window_mean_sigma"]} for r in rows],
+                                 "sigma": r["window_mean_sigma"],
+                                 "spread": r.get("window_spread_ratio")} for r in rows],
                 "held": held, "n": len(rows), "weak": held / len(rows) < 0.5,
                 "rule": nc["test"]["rule"]}
         if out["verdict"] == "unknown" and moved:

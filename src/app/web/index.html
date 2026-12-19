@@ -516,7 +516,8 @@ function renderVs(R) {
         ${esc(nc.cause)} <span class="muted">(plant area: ${esc(nc.area)})</span></p>
         <ul style="margin:4px 0">${nc.predictions.map((p) => `<li>${esc(p.name)} ${p.direction}:
           <span class="${p.held ? "held" : "failed"}">${p.held ? "held" : "failed"}</span>
-          <span class="muted">(moved ${p.sigma >= 0 ? "+" : ""}${p.sigma.toFixed(1)}σ)</span></li>`).join("")}</ul>
+          <span class="muted">${p.direction === "varies" && p.spread != null
+            ? `(spread ${p.spread.toFixed(1)}x normal)` : `(moved ${p.sigma >= 0 ? "+" : ""}${p.sigma.toFixed(1)}σ)`}</span></li>`).join("")}</ul>
         <p class="muted">${nc.held} of ${nc.n} predictions held; ${esc(nc.rule)}.</p>`
       : `<p class="muted" style="margin-top:10px">No new cause was proposed and tested${R.mode === "scripted" ? " (Scripted mode; see the untested hypothesis under Conclusion, if a model is connected)" : ""}.</p>`;
     verdict = `<p style="font-size:16px;margin:0 0 6px"><b>Not a known fault: no known mechanism fits.</b></p>

@@ -141,7 +141,8 @@ def validate(raw) -> tuple[dict | None, str | None]:
 # mechanism to run and no quote), so none of it enters the belief or can become
 # a conclusion. It is reported beside the verdict, with what held and what did not.
 # --------------------------------------------------------------------------- #
-PREDICTION_SIGMA = 2.0
+PREDICTION_SIGMA = 2.0       # up / down: the window mean moved past this, in normal sigma
+SPREAD_RATIO = 2.0           # varies: the window's spread is over this many times normal
 
 
 class NoArgs(BaseModel):
@@ -198,7 +199,9 @@ def declare_unknown(args: DeclareArgs, ctx: ToolContext) -> dict:
 
 class Prediction(BaseModel):
     variable: str = Field(description="a reading id, such as xmeas_9")
-    direction: Literal["up", "down"]
+    direction: Literal["up", "down", "varies"] = Field(
+        description="up or down: the reading's window mean moved that way; varies: it fluctuates "
+                    "more than normal (for a cause that makes a reading fluctuate)")
 
 
 class NewCauseArgs(BaseModel):
@@ -207,14 +210,16 @@ class NewCauseArgs(BaseModel):
     reasoning: str = Field(min_length=3, description="why the evidence points there")
     predictions: list[Prediction] = Field(
         min_length=3, max_length=5,
-        description="3-5 readings and the way each must have moved if the cause is right")
+        description="3-5 readings and how each must have behaved if the cause is right: up, down "
+                    "or varies")
 
 
 @define_tool(
     name="propose_new_cause",
     description=(
         "Only after declare_unknown: propose a cause outside the known faults, with 3-5 predictions "
-        "(reading, up or down) that must hold if it is right. test_predictions then checks them."
+        "(reading, and up, down or varies) that must hold if it is right. test_predictions then "
+        "checks them on the evidence window."
     ),
     inputs=NewCauseArgs,
     agents=["*"],
@@ -246,8 +251,9 @@ def propose_new_cause(args: NewCauseArgs, ctx: ToolContext) -> dict:
 @define_tool(
     name="test_predictions",
     description=(
-        "Check each prediction of the proposed new cause against the evidence window: it holds if "
-        "the reading's window mean moved that way by more than 2 sigma of normal operation. "
+        "Check each prediction of the proposed new cause against the evidence window: up or down "
+        "holds if the reading's window mean moved that way by more than 2 sigma of normal "
+        "operation; varies holds if its window standard deviation is more than 2x its normal one. "
         "Deterministic; returns held/failed per prediction and the share held."
     ),
     inputs=NoArgs,
@@ -263,16 +269,20 @@ def test_predictions(_: NoArgs, ctx: ToolContext) -> dict:
     if not (case.alarm and case.alarm.fired):
         raise ToolError("There is no alarm, so there is no evidence window to test against.")
     # norm.json: the same normal-operation scale every method uses.
-    means = evidence(case.observed, case.alarm.onset_index)["features"]["mean"]
+    feats = evidence(case.observed, case.alarm.onset_index)["features"]
     rows = []
     for p in case.new_cause["predictions"]:
-        m = float(means[p["variable"]])
-        held = m > PREDICTION_SIGMA if p["direction"] == "up" else m < -PREDICTION_SIGMA
-        rows.append({**p, "window_mean_sigma": round(m, 2), "held": bool(held)})
+        m = float(feats.at[p["variable"], "mean"])
+        spread = float(feats.at[p["variable"], "std"])   # standardised rows: window std / normal std
+        held = {"up": m > PREDICTION_SIGMA, "down": m < -PREDICTION_SIGMA,
+                "varies": spread > SPREAD_RATIO}[p["direction"]]
+        rows.append({**p, "window_mean_sigma": round(m, 2), "held": bool(held),
+                     "window_spread_ratio": round(spread, 2)})
     share = sum(r["held"] for r in rows) / len(rows)
     case.new_cause["test"] = {"predictions": rows, "share_held": round(share, 3),
-                              "rule": f"held if the evidence-window mean moved that way by more than "
-                                      f"{PREDICTION_SIGMA:g} sigma"}
+                              "rule": f"up/down held if the evidence-window mean moved that way by more "
+                                      f"than {PREDICTION_SIGMA:g} sigma; varies held if the window's "
+                                      f"spread is over {SPREAD_RATIO:g}x normal"}
     case.note("experiment", f"Tested the new cause's predictions: {sum(r['held'] for r in rows)} of "
                             f"{len(rows)} held.", share_held=round(share, 3))
     return case.new_cause["test"]

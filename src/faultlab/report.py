@@ -96,9 +96,10 @@ def render(case: Investigation, show_notebook: bool = True) -> str:
             add("  " + _wrap(nc["reasoning"], 70, indent=2))
             test = nc.get("test")
             for p in (test["predictions"] if test else nc["predictions"]):
-                state = ("held" if p["held"] else "FAILED") + f", window mean {p['window_mean_sigma']:+.1f} sigma" \
-                    if test else "not tested"
-                add(f"  {p['variable']:10} {p['direction']:5} {describe(p['variable']) or ''}  -> {state}")
+                seen = (f"window spread {p.get('window_spread_ratio', 0):.1f}x normal" if p["direction"] == "varies"
+                        else f"window mean {p['window_mean_sigma']:+.1f} sigma") if test else ""
+                state = ("held" if p["held"] else "FAILED") + f", {seen}" if test else "not tested"
+                add(f"  {p['variable']:10} {p['direction']:6} {describe(p['variable']) or ''}  -> {state}")
             if test:
                 add(f"  {test['share_held']:.0%} of the predictions held ({test['rule']}).")
     else:

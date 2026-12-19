@@ -116,7 +116,8 @@ def write_trace(case, row: dict, cut: float) -> None:
         lines.append(f"Proposed new cause [{nc['plant_area']}]: {nc['cause']}")
         for p in (nc.get("test") or {}).get("predictions", []):
             lines.append(f"  {p['variable']} {p['direction']}: {'held' if p['held'] else 'failed'} "
-                         f"(window mean {p['window_mean_sigma']:+.2f}σ)")
+                         + (f"(window spread {p.get('window_spread_ratio', 0):.2f}x normal)"
+                            if p["direction"] == "varies" else f"(window mean {p['window_mean_sigma']:+.2f}σ)"))
     path = ROOT / "results" / f"demo_{row['fault']}_run{row['run']}.txt"
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 

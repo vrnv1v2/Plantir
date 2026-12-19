@@ -23,8 +23,11 @@ class WindowArgs(BaseModel):
     name="get_alarm",
     description=(
         "What the dynamic PCA monitor saw: whether an alarm fired, the alarm step and time, the "
-        "one-hour evidence window around it, and the 5 readings that moved most (name, unit, "
-        "up or down, size in sigma of normal operation). Start here. These are symptoms, not causes."
+        "one-hour evidence window around it, and the 5 readings that moved most. For each: up or "
+        "down and size in sigma of normal operation at the alarm moment, and over the evidence "
+        "window its mean (sigma) and spread ratio (window std / normal std). Predictions of a new "
+        "cause are tested on the window mean and spread, not the alarm moment. Start here. These "
+        "are symptoms, not causes."
     ),
     inputs=Empty,
     agents=["*"],
@@ -39,12 +42,16 @@ def get_alarm(_: Empty, ctx: ToolContext) -> dict:
     from faultlab.science.evidence import evidence
 
     ev = evidence(case.observed, a.onset_index, norm=case.monitor.norm)
+    feats = ev["features"]
     top = []
     for k, share in a.top_variables(5):
         var = lookup(k)
         dev = float(a.deviations.get(k, 0.0))
+        f = feats.loc[k] if k in feats.index else None
         top.append({"variable": k, "name": var.label if var else k, "unit": var.unit if var else "",
                     "direction": "up" if dev >= 0 else "down", "size_sigma": round(abs(dev), 2),
+                    "window_mean_sigma": round(float(f["mean"]), 2) if f is not None else None,
+                    "window_spread_ratio": round(float(f["std"]), 2) if f is not None else None,
                     "share": round(float(share), 3)})
     return {
         "fired": True,
@@ -54,8 +61,11 @@ def get_alarm(_: Empty, ctx: ToolContext) -> dict:
                             "samples": len(ev["rows"]), "truncated": ev["truncated"]},
         "top_readings": top,
         "summary": a.summary(),
-        "note": "Size is each reading's deviation at the alarm, in standard deviations of normal "
-                "operation; direction is its sign.",
+        "note": "direction and size_sigma: each reading's deviation at the alarm moment, in standard "
+                "deviations of normal operation. window_mean_sigma: its mean over the evidence window, "
+                "in the same units. window_spread_ratio: its standard deviation over the window divided "
+                "by its normal one (1 is normal). Predictions are tested on the window: up or down "
+                "holds if window_mean_sigma is past +2 or -2; varies holds if window_spread_ratio is over 2.",
     }
 
 
