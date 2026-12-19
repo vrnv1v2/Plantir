@@ -40,6 +40,11 @@ Methods compared
     faultlab            the full loop.
     xgboost             even split only, if models/xgb_even.json exists: a
                         supervised classifier. Always names a known fault.
+    llm-alone           even split, model connected: the same window and fault
+                        list, no experiments.
+    agent               even split, model connected: the model-driven loop
+                        (orchestrator.investigate_with_agent). Hand-overs to the
+                        scripted investigator are counted and reported.
 
 Reported
     top-1 and top-3 accuracy, with a bootstrap interval
@@ -83,6 +88,7 @@ class Outcome:
     ranking: list[str]
     experiments: int
     truth_ruled_out: bool = False
+    extra: dict = field(default_factory=dict)   # per-method details (agent: hand-over, calls, tokens)
 
     @property
     def top1(self) -> bool:
@@ -395,6 +401,55 @@ def method_llm(suite: Suite, observed, truth, allowed, provider) -> Outcome:
     return Outcome("llm-alone", truth, predicted, [predicted] if predicted else [], 0)
 
 
+def method_agent(suite: Suite, observed, truth, allowed, provider, abstain_sigma: float) -> Outcome:
+    """The model-driven loop (`orchestrator.investigate_with_agent`), scored like the rest.
+
+    The case holds the readings only, never `truth`. The recorded library serves
+    known faults only, so an unknown fault can be neither listed (`list_mechanisms`)
+    nor tested. The answer is the agent's conclusion, "no known mechanism fits" if
+    it declared that, or no answer (wrong in both conditions).
+
+    A model error, or 14 calls without finishing, hands the case to the scripted
+    investigator; such answers are not the model's, so they are flagged in
+    `extra["handed_over"]` and reported separately.
+    """
+    load_tools()
+    from faultlab.orchestrator import investigate_with_agent
+    case = new_investigation(observed, suite.monitor, suite.baseline,
+                             simulator=suite.simulator, corpus=suite.corpus)
+    case.abstain_sigma = abstain_sigma
+    investigate_with_agent(case, ToolContext(case=case, actor="agent:investigator"), provider)
+    if case.conclusion:
+        predicted = case.conclusion["hypothesis_id"]
+    elif case.unknown:
+        predicted = ABSTAIN
+    else:
+        predicted = None
+    test = (case.new_cause or {}).get("test") or {}
+    extra = {"handed_over": bool(case.fallback), "calls": len(case.agent_steps),
+             "refused": sum(not st["ok"] for st in case.agent_steps), "tokens": int(case.tokens),
+             "new_cause_share_held": test.get("share_held")}
+    return Outcome("agent", truth, predicted, [h for h, _ in case.belief.ranked()],
+                   case.experiments_run, extra=extra)
+
+
+def agent_notes(df: pd.DataFrame) -> list[str]:
+    """How much of the agent's score is the model's own: hand-overs, refusals, tokens."""
+    a = df[df["method"] == "agent"]
+    if a.empty:
+        return []
+    own = a[~a["x_handed_over"].astype(bool)]
+    out = ["", f"Agent: handed over to the scripted investigator in {a['x_handed_over'].mean():.0%} of "
+               f"cases; accuracy on the cases it finished itself {own['correct'].mean():.0%} "
+               f"(n={len(own)}). Median {a['x_calls'].median():.0f} tool calls, "
+               f"{a['x_refused'].mean():.1f} refused per case, median {a['x_tokens'].median():.0f} tokens."]
+    held = a["x_new_cause_share_held"].dropna()
+    if len(held):
+        out.append(f"Agent proposed a new cause in {len(held)} cases; {held.mean():.0%} of its predictions "
+                   "held. Not evidence: they are checked against the same window the model was shown.")
+    return out
+
+
 def run_even_suite(runs: int = 10, quick: bool = False) -> tuple[pd.DataFrame, dict]:
     """Known and unknown conditions on the even split. Returns rows and run notes."""
     suite = Suite.build(plant="tep", split="even")
@@ -422,6 +477,7 @@ def run_even_suite(runs: int = 10, quick: bool = False) -> tuple[pd.DataFrame, d
                 ]
                 if llm_skip is None:
                     outs.append(method_llm(suite, observed, truth, candidates, provider))
+                    outs.append(method_agent(suite, observed, truth, candidates, provider, threshold))
                 if xgb is not None:
                     outs.append(Outcome("xgboost", truth, xgb(observed), [], 0))
                 for o in outs:
@@ -430,6 +486,7 @@ def run_even_suite(runs: int = 10, quick: bool = False) -> tuple[pd.DataFrame, d
                         "alarm": fired, "predicted": o.predicted, "correct": o.predicted == target,
                         "experiments": o.experiments,
                         "truth_ruled_out": o.truth_ruled_out and condition == "known",
+                        **{f"x_{k}": v for k, v in o.extra.items()},
                     })
     notes = {"threshold": threshold, "candidates": candidates, "xgboost_skipped": xgb_skip,
              "llm_skipped": llm_skip, "quick": quick}
@@ -461,7 +518,9 @@ def summarise_even(df: pd.DataFrame, notes: dict) -> str:
         out.append(f"| {method} | {cells[0]} | {cells[1]} |")
     for m in ("llm", "xgboost"):
         if notes.get(f"{m}_skipped"):
-            out += ["", f"{'llm-alone' if m == 'llm' else m} row skipped: {notes[f'{m}_skipped']}."]
+            label = "llm-alone and agent rows" if m == "llm" else "xgboost row"
+            out += ["", f"{label} skipped: {notes[f'{m}_skipped']}."]
+    out += agent_notes(df)
     fl = df[df["method"] == "faultlab"]
     k = fl[fl["condition"] == "known"]
     out += ["", f"Alarm fired in {fl['alarm'].mean():.0%} of cases. Physics checks ruled out the "

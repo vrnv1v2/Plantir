@@ -16,7 +16,8 @@ Find the cause by testing hypotheses against evidence, like a careful process en
 You start with the alarm (when it fired, which gauges moved, which way, by how much) and a one-hour
 evidence window around it. The library holds a set of known faults; only those can be tested.
 1. Call get_alarm. In one sentence, say which part of the plant the moved gauges point to and why.
-2. Call classify for a first ranking if available. Treat it as a suggestion, not an answer.
+2. Call list_mechanisms for the known faults and their ids. Call classify for a first ranking if
+   available. Treat it as a suggestion, not an answer.
 3. Propose the 2-4 known faults that best explain what moved, each with a reason tied to specific
    gauges and a supporting passage from search_literature.
 4. Test them with run_experiment, most likely first. Read each fit score.
@@ -36,7 +37,7 @@ why and adjust. One or two sentences per reason.
 # loop never changes the plant. The physics checks are not here either: the loop
 # runs them in code, so the model cannot skip them.
 AGENT_TOOLS = (
-    "get_alarm", "classify", "search_literature", "propose_hypothesis", "run_experiment",
+    "get_alarm", "list_mechanisms", "classify", "search_literature", "propose_hypothesis", "run_experiment",
     "design_discriminating_experiment", "get_belief", "conclude", "declare_unknown",
     "propose_new_cause", "test_predictions", "recommend_actions",
 )

@@ -14,7 +14,7 @@
 | faultlab | 93% [86%-99%] (n=70) | 50% [36%-64%] (n=50) |
 | xgboost | 96% [90%-100%] (n=70) | 0% [0%-0%] (n=50) |
 
-llm-alone row skipped: no model connected (set FAULTLAB_LLM, LLM_BASE_URL, LLM_API_KEY, LLM_MODEL).
+llm-alone and agent rows skipped: no model connected (set FAULTLAB_LLM, LLM_BASE_URL, LLM_API_KEY, LLM_MODEL).
 
 Alarm fired in 100% of cases. Physics checks ruled out the true cause in 0 of 70 known cases (must be 0).
 
