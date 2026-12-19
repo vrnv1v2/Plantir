@@ -63,7 +63,7 @@ DEMOS = {
               "expect": "names the cause"},
     "hidden": {"fault": "idv7", "run": 2, "label": "A fault it has never seen",
                "expect": "nothing known fits + tested hypothesis"},
-    "lookalike": {"fault": "idv11", "run": 1, "label": "A new fault that looks like a known one",
+    "lookalike": {"fault": "idv11", "run": 6, "label": "A new fault that looks like a known one",
                   "expect": "rejects IDV 4, nothing known fits"},
 }
 

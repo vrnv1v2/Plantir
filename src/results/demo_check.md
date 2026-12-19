@@ -6,7 +6,7 @@ Abstain cutoff 2.11 sigma (calibrated on known-fault training runs). Generated b
 
 - **known: IDV4 run 1**: right in scripted and agent mode, no fallback, 0 refused call(s), 8 tool calls.
 - **hidden: IDV7 run 2**: right in scripted and agent mode, no fallback, 1 refused call(s), 11 tool calls; plant area 'feeds' (expected 'feeds'), 4 of 4 predictions held.
-- **lookalike: IDV11 run 1**: right in scripted and agent mode, no fallback, 1 refused call(s), 14 tool calls; plant area 'reactor' (expected 'reactor'), 0 of 4 predictions held.
+- **lookalike: IDV11 run 6** (changed by hand from run 1, the rules' pick): in run 1 xgboost names IDV 10, not IDV 4, so the look-alike contrast is not there. Run 6 is right in scripted and agent mode, no fallback, 1 refused call, 13 tool calls; xgboost says IDV 4 (0.90); physics rules out IDV 4; plant area 'reactor'. Its proposed cause is weak (1 of 4 predictions held), as in every IDV 11 run tried: the test asks whether each reading's window mean moved one way, which a fluctuating cause does not do. Run 2, the other run where xgboost says IDV 4, used all 14 tool calls and fell back. Traces: results/demo_idv11_run6.txt, results/demo_idv11_run2.txt.
 
 Rules: correct verdict in both scripted and agent mode; no fallback to the scripted investigator; for IDV 7 and IDV 11 the proposed plant area matches (feeds, reactor) and the most predictions held; then the fewest refused calls.
 

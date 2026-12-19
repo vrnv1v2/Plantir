@@ -435,7 +435,7 @@ python src/app/web/server.py         # then open http://127.0.0.1:8600
 A plain HTML page over a standard-library Python server. No extra
 dependencies, offline, and it listens on this computer only. Pick one of the
 three **Demo cases** (a known fault, IDV 4 run 1; a fault the agent has never
-seen, IDV 7 run 2; a new fault that looks like a known one, IDV 11 run 1), a recorded case, or a random hidden one, and
+seen, IDV 7 run 2; a new fault that looks like a known one, IDV 11 run 6), a recorded case, or a random hidden one, and
 press **Run investigation**. The true fault appears only after **Reveal**. The
 page offers the Tennessee Eastman plant only. The local reactor simulator still
 runs from the command line and the API.
