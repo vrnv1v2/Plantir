@@ -34,6 +34,7 @@ class LLMReply:
     tokens: int = 0
     error: str | None = None
     origin: str = "live"          # live | cache: where the text came from, for the report
+    live_error: str | None = None  # why the live call failed, when a recording stood in for it
 
     def json(self) -> dict | list | None:
         """Parse the first JSON object or array in the reply."""
@@ -162,6 +163,58 @@ class CachingProvider:
                 json.dumps({"text": reply.text, "tokens": reply.tokens, "provider": self.inner.name}),
                 encoding="utf-8")
         return reply
+
+
+@dataclass
+class ReplayOnFailureProvider:
+    """Live first, with a hard time limit; a recorded reply only when the live call fails.
+
+    The web page's Agent mode. Every call goes to the model. If it errors, comes
+    back empty or takes longer than `timeout` seconds, the same prompt is looked
+    up in the recordings (`demo_cache/`): a hit is returned marked
+    origin="cache" with the reason the live call failed, a miss returns the
+    error, and the loop hands over to the scripted investigator. It never writes
+    to the recordings.
+    """
+
+    inner: Provider
+    folder: Path
+    timeout: float = 20.0
+    hits: int = 0
+
+    @property
+    def name(self) -> str:
+        return self.inner.name
+
+    @property
+    def model(self) -> str:
+        return model_label(self.inner)
+
+    def complete(self, prompt: str, *, system: str = "", max_tokens: int = 1200,
+                 temperature: float = 0.2) -> LLMReply:
+        import concurrent.futures as cf
+
+        # urllib's timeout is per socket read, not per call: enforce the total here.
+        pool = cf.ThreadPoolExecutor(max_workers=1)
+        future = pool.submit(self.inner.complete, prompt, system=system, max_tokens=max_tokens,
+                             temperature=temperature)
+        try:
+            reply = future.result(timeout=self.timeout)
+        except cf.TimeoutError:
+            reply = LLMReply("", self.name, error=f"timeout: no reply within {self.timeout:g} s")
+        except Exception as exc:  # noqa: BLE001 - a failed call is a failed call, whatever raised
+            reply = LLMReply("", self.name, error=f"{type(exc).__name__}: {exc}")
+        finally:
+            pool.shutdown(wait=False)
+        if not reply.error and reply.text.strip():
+            return reply
+        why = reply.error or "empty reply"
+        stored = _read_cached(self.folder, _cache_key(system, prompt, max_tokens, temperature), self.name)
+        if stored is None:
+            return reply
+        self.hits += 1
+        stored.live_error = why
+        return stored
 
 
 def model_label(provider) -> str:

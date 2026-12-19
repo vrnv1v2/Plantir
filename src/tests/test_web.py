@@ -275,3 +275,30 @@ def test_agent_mode_streams_each_model_call(base, monkeypatch):
         assert e["origin"] == "live" and json.loads(e["raw"])["tool"] == e["tool"]
     assert [e["call"] for e in steps] == list(range(1, len(steps) + 1))
     assert res["model_source"] == "live: mock" and res["badge"] == "Live: mock"
+
+
+def test_a_failed_live_call_is_replayed_and_marked(base, monkeypatch, tmp_path):
+    from faultlab.llm.provider import CachingProvider, OfflineProvider, ReplayOnFailureProvider
+
+    monkeypatch.setattr(web, "PROVIDER_FACTORY",
+                        lambda: CachingProvider(MockProvider(replies=SCRIPTS["known"]()), tmp_path))
+    _run(base, {"demo": "known", "mode": "agent"})
+    monkeypatch.setattr(web, "PROVIDER_FACTORY", lambda: ReplayOnFailureProvider(OfflineProvider(), tmp_path))
+    _, events, res = _run(base, {"demo": "known", "mode": "agent"})
+    steps = [e for e in events if e.get("by") == "model"]
+    assert steps and all(e["origin"] == "cache" and e["live_error"] == "offline" for e in steps)
+    assert res["fallback"] is None and res["model_source"] == "replayed from cache"
+
+
+def test_the_web_provider_is_live_with_a_time_limit(monkeypatch):
+    from faultlab.llm.provider import ReplayOnFailureProvider
+
+    monkeypatch.delenv("FAULTLAB_LLM_CACHE", raising=False)
+    monkeypatch.setenv("FAULTLAB_NO_DOTENV", "1")
+    monkeypatch.setenv("FAULTLAB_LLM", "openai")
+    monkeypatch.setenv("LLM_BASE_URL", "http://127.0.0.1:9")
+    monkeypatch.setenv("LLM_API_KEY", "test-key")
+    monkeypatch.setenv("LLM_MODEL", "test-model")
+    p = web.web_provider()
+    assert isinstance(p, ReplayOnFailureProvider) and p.timeout == 20 and p.model == "test-model"
+    assert p.folder == web.DEMO_CACHE

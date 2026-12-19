@@ -39,7 +39,9 @@ sys.path.insert(0, str(ROOT))
 import pandas as pd  # noqa: E402
 
 from faultlab.knowledge.corpus import Corpus  # noqa: E402
-from faultlab.llm.provider import CachingProvider, make_provider, model_label  # noqa: E402
+from faultlab.llm.provider import (  # noqa: E402
+    CachingProvider, ReplayOnFailureProvider, make_provider, model_label,
+)
 from faultlab.orchestrator import MAX_TOOL_CALLS, investigate  # noqa: E402
 from faultlab.plant import catalog, model, tep_dictionary  # noqa: E402
 from faultlab.plant.backends import LocalPlantSimulator, make_simulator  # noqa: E402
@@ -68,20 +70,40 @@ DEMOS = {
 }
 
 
+DEMO_CACHE = ROOT / "demo_cache"
+LIVE_TIMEOUT_S = 20.0
+
+
+def web_provider():
+    """Agent mode's model: live, each call limited to LIVE_TIMEOUT_S.
+
+    A call that fails or times out is answered from demo_cache/ if that exact
+    prompt was recorded, and the step is marked as replayed; otherwise the loop
+    hands over to the scripted investigator. With FAULTLAB_LLM_CACHE set the
+    recordings are replayed on purpose (no model needed), as before.
+    """
+    provider = make_provider()
+    if isinstance(provider, CachingProvider) or provider.name == "offline":
+        return provider
+    return ReplayOnFailureProvider(provider, DEMO_CACHE, timeout=LIVE_TIMEOUT_S)
+
+
 # Where the agent's model comes from; the tests swap in a scripted fake.
-PROVIDER_FACTORY = make_provider
+PROVIDER_FACTORY = web_provider
 FALLBACK_TITLE = "Model unavailable, finished by the scripted investigator"
 
 
 def model_status() -> dict:
     """Whether Agent mode can run: a configured model, or recorded replies to replay."""
     provider = PROVIDER_FACTORY()
-    inner = provider.inner if isinstance(provider, CachingProvider) else provider
+    inner = getattr(provider, "inner", provider)
     live = getattr(inner, "name", "offline") != "offline"
     cached = isinstance(provider, CachingProvider) and provider.folder.is_dir() \
         and any(provider.folder.glob("*.json"))
     if live:
-        note = "A language model is connected: it chooses each step; code runs and judges every one."
+        note = ("A language model is connected and called live: it chooses each step; code runs and "
+                f"judges every one. A call that fails or takes over {LIVE_TIMEOUT_S:g} s is replayed from "
+                "the recordings if that exact step was recorded, or the scripted investigator finishes the case.")
     elif cached:
         note = ("No model is connected, but recorded model replies (FAULTLAB_LLM_CACHE) will replay "
                 "for the demo cases. Other cases fall back to the scripted investigator.")
@@ -357,7 +379,8 @@ class Job:
         first = re.split(r"(?<=[.!?])\s", st["reason"].strip(), maxsplit=1)[0][:260]
         return {"tool": tool, "by": "model", "reason": first, "call": st["call"], "of": MAX_TOOL_CALLS,
                 "latency_s": st.get("latency_s"), "tokens": st.get("tokens"),
-                "origin": st.get("origin", "live"), "raw": st.get("raw", "")}
+                "origin": st.get("origin", "live"), "live_error": st.get("live_error"),
+                "raw": st.get("raw", "")}
 
     def _tool_event(self, tool: str, result: dict, case) -> None:
         who = self._who(tool, case)

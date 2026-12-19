@@ -300,3 +300,52 @@ def test_a_replayed_case_says_so(tep, tmp_path):
     investigate_with_agent(again, ctx2, CachingProvider(OfflineProvider(), tmp_path))
     assert again.model_source == "replayed from cache"
     assert all(s["origin"] == "cache" for s in again.agent_steps)
+
+
+class _Slow:
+    """A model that answers too late."""
+    name = "slow"
+
+    def __init__(self, text="", delay=0.5):
+        self.text, self.delay = text, delay
+
+    def complete(self, prompt, *, system="", max_tokens=1200, temperature=0.2):
+        import time
+
+        from faultlab.llm.provider import LLMReply
+        time.sleep(self.delay)
+        return LLMReply(self.text, self.name)
+
+
+def test_a_call_over_the_time_limit_fails_or_replays_its_recording(tmp_path):
+    from faultlab.llm.provider import ReplayOnFailureProvider, _cache_key
+
+    late = ReplayOnFailureProvider(_Slow('{"tool": "get_alarm"}'), tmp_path, timeout=0.1)
+    out = late.complete("p", system="s", max_tokens=10, temperature=0.0)
+    assert out.error and out.error.startswith("timeout") and late.hits == 0
+    (tmp_path / f"{_cache_key('s', 'p', 10, 0.0)}.json").write_text(
+        json.dumps({"text": '{"tool": "classify"}', "tokens": 7}), encoding="utf-8")
+    out = late.complete("p", system="s", max_tokens=10, temperature=0.0)
+    assert out.origin == "cache" and out.text == '{"tool": "classify"}' and out.live_error.startswith("timeout")
+    fast = ReplayOnFailureProvider(_Slow('{"tool": "get_belief"}', delay=0.0), tmp_path, timeout=5)
+    out = fast.complete("p", system="s", max_tokens=10, temperature=0.0)
+    assert out.origin == "live" and out.text == '{"tool": "get_belief"}'
+
+
+def test_failed_live_calls_replay_when_recorded_and_hand_over_when_not(tep, tmp_path):
+    from faultlab.llm.provider import ReplayOnFailureProvider
+
+    first, ctx1 = _case(tep, "idv4")
+    investigate_with_agent(first, ctx1, CachingProvider(MockProvider(replies=_good_script(tep)), tmp_path))
+    files = sorted(tmp_path.glob("*.json"))
+    replayed, ctx2 = _case(tep, "idv4")
+    investigate_with_agent(replayed, ctx2, ReplayOnFailureProvider(OfflineProvider(), tmp_path))
+    assert replayed.fallback is None and replayed.conclusion["hypothesis_id"] == "idv4"
+    assert all(s["origin"] == "cache" and s["live_error"] == "offline" for s in replayed.agent_steps)
+    assert replayed.model_source == "replayed from cache"
+    assert sorted(tmp_path.glob("*.json")) == files          # replaying never records
+    empty = tmp_path / "empty"
+    lost, ctx3 = _case(tep, "idv4")
+    investigate_with_agent(lost, ctx3, ReplayOnFailureProvider(OfflineProvider(), empty))
+    assert lost.fallback and lost.model_source == "handed over to scripted"
+    assert lost.conclusion or lost.unknown

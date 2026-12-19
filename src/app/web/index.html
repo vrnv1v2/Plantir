@@ -334,7 +334,8 @@ function stepMeta(ev) {
   const bits = [`tool call ${ev.call} of ${ev.of}`];
   if (ev.latency_s != null) bits.push(`${Number(ev.latency_s).toFixed(1)} s`);
   if (ev.tokens) bits.push(`${Number(ev.tokens).toLocaleString()} tokens`);
-  const origin = ev.origin === "cache" ? ' · <span class="origin">replayed (live call failed)</span>' : "";
+  const origin = ev.origin === "cache"
+    ? ` · <span class="origin" title="${esc(ev.live_error || "")}">replayed (live call failed${ev.live_error ? ": " + esc(ev.live_error.split(":")[0]) : ""})</span>` : "";
   const raw = ev.raw ? `<details class="raw"><summary>Show model reply</summary><pre>${esc(ev.raw)}</pre></details>` : "";
   return `<div class="meta">${esc(bits.join(" · "))}${origin}</div>${raw}`;
 }

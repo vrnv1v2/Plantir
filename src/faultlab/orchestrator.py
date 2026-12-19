@@ -264,6 +264,7 @@ def investigate_with_agent(case: Investigation, ctx: ToolContext, provider: Prov
         case.agent_steps.append({"call": calls, "tool": name, "input": args, "reason": reason,
                                  "ok": ok, "result": shown, "by": "model", "latency_s": latency,
                                  "tokens": int(reply.tokens or 0), "origin": origin,
+                                 "live_error": getattr(reply, "live_error", None),
                                  "raw": reply.text[:4000]})
         case.note("agent", f"{name}: {reason}", tool=name, ok=ok, result=shown[:300])
         if on_step is not None:
