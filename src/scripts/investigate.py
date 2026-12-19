@@ -25,7 +25,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import pandas as pd  # noqa: E402
 
-from faultlab.llm.provider import make_provider, model_label  # noqa: E402
+from faultlab.llm.provider import case_cache, case_name, make_provider, model_label  # noqa: E402
 from faultlab.plant import tep_dictionary  # noqa: E402
 from faultlab.plant.backends import make_simulator  # noqa: E402
 from faultlab.plant.model import DISTURBANCES, normal_runs, simulate  # noqa: E402
@@ -134,7 +134,7 @@ def main() -> int:
 
     if args.plant == "tep":
         args.fault = args.fault or "idv4"
-        return run_tep(args, make_provider())
+        return run_tep(args, case_cache(make_provider(), case_name("tep", args.fault, args.run)))
     args.fault = args.fault or "reactor_fouling"
 
     if args.list:
@@ -150,7 +150,7 @@ def main() -> int:
         print(f"Unknown mechanism {args.fault!r}. Use --list to see the options.", file=sys.stderr)
         return 2
 
-    provider = make_provider()
+    provider = case_cache(make_provider(), case_name("cstr", args.fault, args.seed))
     print(f"Plant: local CSTR   Model: {model_label(provider)} ({provider.name})   Mode: {args.mode}",
           file=sys.stderr)
     print("Learning normal operation...", file=sys.stderr)

@@ -217,6 +217,24 @@ class ReplayOnFailureProvider:
         return stored
 
 
+def case_cache(provider, case_name: str):
+    """Point a recording provider at the case's own subfolder of its recordings.
+
+    The agent's first prompt carries nothing about the case (it starts "nothing
+    yet" and calls get_alarm), so every case shares that first key: in one
+    folder, the last case recorded would answer every case's first call and the
+    replay would drift onto that case's path. One subfolder per case keeps each
+    case's recordings to itself. Does nothing to a provider without recordings.
+    """
+    if provider is not None and isinstance(getattr(provider, "folder", None), Path):
+        provider.folder = provider.folder / case_name
+    return provider
+
+
+def case_name(plant: str, fault: str, run: int) -> str:
+    return f"{plant}_{fault}_run{run}"
+
+
 def model_label(provider) -> str:
     """The model's name for a report: LLM_MODEL for a live endpoint, else the provider's name."""
     inner = getattr(provider, "inner", None)

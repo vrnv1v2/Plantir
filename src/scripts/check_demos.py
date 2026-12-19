@@ -181,14 +181,15 @@ def main() -> int:
     agent_rows: list[dict] = []
     if not args.no_agent:
         os.environ["FAULTLAB_LLM_CACHE"] = str(CACHE)
-        from faultlab.llm.provider import make_provider
+        from faultlab.llm.provider import case_cache, case_name, make_provider
 
         provider = make_provider()
         if "offline" in provider.name:
             print("No model is configured and the cache is empty for new prompts: agent runs will hand over.")
         for fault in FAULTS:
             for r in [x for x in rows if x["fault"] == fault and x["candidate"]][: args.per_fault]:
-                a = agent_run(fault, r["run"], sim, monitor, baseline, provider, cut)
+                a = agent_run(fault, r["run"], sim, monitor, baseline,
+                              case_cache(make_provider(), case_name("tep", fault, r["run"])), cut)
                 agent_rows.append(a)
                 print(f"agent    {fault} run {r['run']}: {a['verdict']}  calls {a['calls']}  refused "
                       f"{a['refused']}  fallback {bool(a['fallback'])}", flush=True)
