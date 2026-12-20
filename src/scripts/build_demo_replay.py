@@ -125,6 +125,30 @@ def summarise(tool: str, result: str, cutoff: float) -> dict:
                 "tone": "verdict"}
     if tool == "recommend_actions":
         return {"text": "Recommended next steps prepared for operator approval.", "tone": "info"}
+    if tool == "screen_hypotheses":
+        out = re.findall(r'\{"id": "(idv\d+)", "reason": "(\w+)', result)
+        return {"text": ("Physics ruled out " + ", ".join(f"{h.upper()} ({c.replace('_', ' ')})" for h, c in out)
+                         + ": never tested.") if out else "Physics ruled none of the five out.",
+                "tone": "fail" if out else "info"}
+    if tool == "plan:generate":
+        hyps = re.findall(r'"id": "(idv\d+)", "model_rank": (\d+|null), "added": "(model|code)"', result)
+        by_model = [h.upper() for h, _, a in hyps if a == "model"]
+        added = [h.upper() for h, _, a in hyps if a == "code"]
+        return {"text": "The model proposed " + ", ".join(by_model) + ", most likely first"
+                        + (f"; code added {', '.join(added)} to make five" if added else "") + ".",
+                "tone": "info"}
+    if tool == "plan:rank":
+        ranked = re.findall(r'"id": "(idv\d+)", "score": ([\d.]+)', result)
+        return {"text": "Code ranked the five (model rank, classifier, literature, watch list): "
+                        + ", ".join(f"{h.upper()} {float(v):.2f}" for h, v in ranked)
+                        + ". The top three testable ones go to the sandbox.", "tone": "info"}
+    if tool == "plan:new_cause":
+        area = _str(r'"plant_area": "([^"]+)"', result)
+        cause = _str(r'"cause": "([^"]+)"', result)
+        return {"text": f"The model's new cause [{area}]: {cause}. Code tests its predictions next.",
+                "tone": "info"}
+    if tool == "plan:report":
+        return {"text": mask(_str(r'"report": "((?:[^"\\]|\\.)*)', result) or "")[:600], "tone": "info"}
     return {"text": result[:200], "tone": "info"}
 
 
@@ -134,9 +158,11 @@ def parse_trace(path: Path) -> dict:
     cutoff = _num(r"abstain cutoff: ([\d.]+)", text) or 2.11
     checks = re.findall(r"^  (\w+): (consistent|inconsistent|inconclusive)$", text, flags=re.M)
     steps = []
-    for m in re.finditer(r"^\[\s*(\d+)\] (\w+)(  \[REFUSED\])?(?:  \[by the system\])?\n\s+reason: (.*)\n"
+    for m in re.finditer(r"^\[\s*(\d+)\] ([\w:]+)(  \[REFUSED\])?(  \[by the system\])?\n\s+reason: (.*)\n"
                          r"\s+result: (.*)$", text, flags=re.M):
-        n, tool, refused, reason, result = m.groups()
+        n, tool, refused, by_code, reason, result = m.groups()
+        if by_code and not reason.strip():
+            reason = "Run by code, not chosen by the model."
         s = summarise(tool, result, cutoff)
         if refused:
             msg = _str(r'"message": "([^"]+)', result) or "not allowed"

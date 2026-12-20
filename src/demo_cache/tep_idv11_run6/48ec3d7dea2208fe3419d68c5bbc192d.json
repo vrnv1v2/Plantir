@@ -1,1 +1,0 @@
-{"text": "{\"tool\": \"get_alarm\", \"input\": {}, \"reason\": \"Start by seeing when the alarm fired and which gauges moved, which way and by how much, so the investigation is grounded in the observed symptoms.\"}", "tokens": 2711, "provider": "openai-compatible"}

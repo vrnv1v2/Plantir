@@ -1,69 +1,107 @@
 FaultLab agent trace: IDV11 testing run 6
-verdict: no known mechanism fits   correct: True   tool calls: 14   refused: 1   fell back to scripted: no
-abstain cutoff: 2.11 sigma   model tokens: 81924
-model: live: claude-opus-5-5
+verdict: no known mechanism fits   correct: True   tool calls: 20   refused: 0   fell back to scripted: no
+abstain cutoff: 2.11 sigma   model tokens: 5399
+model: live: claude-haiku-4-5
 
 Physics checks (run by code before the model's first turn):
   reactor_cooling_circuit: inconsistent
   condenser_cooling_circuit: inconclusive
   reactor_cooling_step_settles: inconsistent
 
-[ 1] get_alarm
-     reason: Start by seeing when the alarm fired and which gauges moved, which way and by how much, so the investigation is grounded in the observed symptoms.
+[ 0] get_alarm  [by the system]
+     reason: 
      result: {"fired": true, "alarm_step": 163, "alarm_hours": 8.15, "evidence_window": {"from_hours": 7.9, "to_hours": 8.85, "samples": 20, "truncated": false}, "top_readings": [{"variable": "xmv_10", "name": "Reactor cooling water flow valve", "unit": "%", "direction": "up", "size_sigma": 14.09, "window_mean_sigma": 5.6, "window_spread_ratio": 4.9, "share": 0.345}, {"variable": "xmeas_9", "name": "Reactor temperature", "unit": "degC", "direction": "up", "size_sigma": 8.18, "window_mean_sigma": -0.06, "window_spread_ratio": 4.41, "share": 0.13}, {"variable": "xmeas_21", "name": "Reactor cooling water outlet temperature", "unit": "degC", "direction": "down", "size_sigma": 0.75, "window_mean_sigma": -0.23, "window_spread_ratio": 0.7, "share": 0.043}, {"variable": "xmeas_2", "name": "D feed flow (stream 2)", "unit": "kg/h", "direction": "up", "size_sigma": 0.55, "window_mean_sigma": -0.19, "window_spread_ratio": 1.05, "share": 0.025}, {"variable": "xmv_1", "name": "D feed flow valve (stream 2)", "unit": "%", "direction": "up", "size_sigma": 0.59, "window_mean_sigma": 0.05, "window_spread_ratio": 0.86, "share": 0.024}], "summary": "Alarm at 8.15 h. Largest contributions: Reactor cooling water flow valve (reactor, %) 35% (+14.1 sigma), Reactor temperature (reactor, degC) 13% (+8.2 sigma), Reactor cooling water outlet temperature (reactor, degC) 4% (-0.8 sigma), D feed flow (stream 2) (feed, kg/h) 2% (+0.5 sigma), D feed flow valve (stream 2) (feed, %) 2% (+0.6 sigma).", "note": "direction and
 
-[ 2] classify
-     reason: The moved gauges point to the reactor cooling loop: the reactor cooling water valve (xmv_10) swings widely (spread 4.9x) and reactor temperature (xmeas_9) fluctuates (spread 4.4x) with a mean near normal, which suggests a varying disturbance on reactor cooling. A first ranking from the classifier will suggest which known fault to test first.
+[ 0] classify  [by the system]
+     reason: 
      result: {"available": true, "ranking": [{"fault": "idv4", "label": "Reactor cooling water inlet temperature step", "probability": 0.896}, {"fault": "idv10", "label": "C feed temperature varies", "probability": 0.076}, {"fault": "idv14", "label": "Reactor cooling water valve sticking", "probability": 0.013}, {"fault": "idv2", "label": "B composition step", "probability": 0.004}, {"fault": "idv6", "label": "A feed loss", "probability": 0.004}, {"fault": "idv12", "label": "Condenser cooling water inlet temperature varies", "probability": 0.004}, {"fault": "idv8", "label": "A, B, C feed composition varies", "probability": 0.003}], "note": "Trained on known faults only, from the same one-hour evidence window. It always names a known fault and cannot say none fits: test before believing it."}
 
-[ 3] search_literature
-     reason: The classifier favours idv4 (cooling water inlet temperature step), but the large swing in xmv_10 (4.9x spread) and xmeas_9 (4.4x spread) with a near-normal temperature mean could also fit idv14 (valve sticking). I need citable passages before proposing either one as a hypothesis.
-     result: {"query": "reactor cooling water inlet temperature step or valve sticking effect on reactor cooling water flow valve and reactor temperature", "passages": [{"source_id": "faultexplainer", "title": "FaultExplainer: Leveraging Large Language Models for Interpretable Fault Detection and Diagnosis", "text": "Fault 4 Reactor Cooling Water Inlet Temperature & Step (alias [fault not in library],14)", "score": 1.8846}, {"source_id": "faultexplainer", "title": "FaultExplainer: Leveraging Large Language Models for Interpretable Fault Detection and Diagnosis", "text": "Fault 14 Reactor Cooling Water Valve & Sticking (alias 4, [fault not in library])", "score": 1.8748}, {"source_id": "faultexplainer", "title": "FaultExplainer: Leveraging Large Language Models for Interpretable Fault Detection and Diagnosis", "text": "[fault not in library] Condenser Cooling Water Inlet Temperature & Step (alias 12,15)", "score": 1.5716}, {"source_id": "faultexplainer", "title": "FaultExplainer: Leveraging Large Language Models for Interpretable Fault Detection and Diagnosis", "text": "Fault 15 Condenser Cooling Water Valve & Sticking (alias [fault not in library], 15)", "score": 1.5171}, {"source_id": "faultexplainer", "title": "FaultExplainer: Leveraging Large Language Models for Interpretable Fault Detection and Diagnosis", "text": "[fault not in library] Reactor Cooling Water Inlet Temperature & Random Variation (alias 4,14)", "score": 1.41}], "note": "[fault not in library] marks a fault the library 
+[ 0] search_literature  [by the system]
+     reason: 
+     result: {"query": "Reactor cooling water flow valve Reactor temperature Reactor cooling water outlet temperature D feed flow (stream 2)", "passages": [{"source_id": "faultexplainer", "title": "FaultExplainer: Leveraging Large Language Models for Interpretable Fault Detection and Diagnosis", "text": "Fault 3 D Feed Temperature (Stream 2) & Step (alias 9)", "score": 1.5205}, {"source_id": "faultexplainer", "title": "FaultExplainer: Leveraging Large Language Models for Interpretable Fault Detection and Diagnosis", "text": "Fault 14 Reactor Cooling Water Valve & Sticking (alias 4, [fault not in library])", "score": 1.45}, {"source_id": "faultexplainer", "title": "FaultExplainer: Leveraging Large Language Models for Interpretable Fault Detection and Diagnosis", "text": "Fault 9 D Feed Temperature (Stream 2) & Random Variation (alias 3)", "score": 1.3305}, {"source_id": "faultexplainer", "title": "FaultExplainer: Leveraging Large Language Models for Interpretable Fault Detection and Diagnosis", "text": "Fault 4 Reactor Cooling Water Inlet Temperature & Step (alias [fault not in library],14)", "score": 1.2373}, {"source_id": "faultexplainer", "title": "FaultExplainer: Leveraging Large Language Models for Interpretable Fault Detection and Diagnosis", "text": "[fault not in library] Reactor Cooling Water Inlet Temperature & Random Variation (alias 4,14)", "score": 1.0998}, {"source_id": "faultexplainer", "title": "FaultExplainer: Leveraging Large Language Models for Interpretable Fault Detect
 
-[ 4] propose_hypothesis
-     reason: The classifier ranks idv4 first (0.90), and it fits the gauges: xmv_10 has a sustained +5.6 sigma window mean while xmeas_9 averages near normal (-0.06 sigma). The faultexplainer passage names this fault, so it can be proposed and tested.
+[ 1] plan:generate
+     reason: Proposed idv4, idv14, idv10, idv2, idv6
+     result: {"hypotheses": [{"id": "idv4", "model_rank": 1, "added": "model", "reason": "Reactor temperature spiked 8.2 sigma at alarm with xmv_10 (cooling valve) jumping 14.1 sigma upward, indicating the valve is compensating for a sudden inlet temperature increase. The valve remains unsettled 1 hour later, consistent with a step disturbance.", "source_id": "faultexplainer", "quote": "Fault 4 Reactor Cooling Water Inlet Temperature & Step (alias [fault not in library],14)"}, {"id": "idv14", "model_rank": 2, "added": "model", "reason": "The cooling water valve (xmv_10) shows extreme movement (14.1 sigma at alarm, 4.9x spread over window) and fails to settle even 1 hour post-alarm, with continued 4.5x normal movement. This persistent unsettled behavior is characteristic of a sticking valve unable to reach equilibrium.", "source_id": "faultexplainer", "quote": "Fault 14 Reactor Cooling Water Valve & Sticking (alias 4, [fault not in library])"}, {"id": "idv10", "model_rank": 3, "added": "model", "reason": "Reactor temperature elevated 8.2 sigma at alarm with high spread (4.4x normal) over the window, though the classifier ranks this lower. C feed temperature variations could propagate to reactor temperature through the feed system.", "source_id": "faultexplainer", "quote": "Fault 10 C Feed Temperature (Stream 4) & Random Variation"}, {"id": "idv2", "model_rank": 4, "added": "model", "reason": "B composition step could alter reactor dynamics and trigger cooling valve compensation, though the
+
+[ 1] propose_hypothesis  [by the system]
+     reason: 
      result: {"accepted": true, "id": "idv4", "prior": 1.487, "total_hypotheses": 1}
 
-[ 5] propose_hypothesis
-     reason: The physics check ruled out idv4 because xmv_10 is still moving 4.5x its normal amount an hour after the alarm, so the disturbance is ongoing. A sticking cooling valve fits that: xmv_10 spread is 4.9x and xmeas_9 spread is 4.4x, while the xmeas_9 mean stays near normal (-0.06 sigma).
+[ 1] propose_hypothesis  [by the system]
+     reason: 
      result: {"accepted": true, "id": "idv14", "prior": 1.7, "total_hypotheses": 2}
 
-[ 6] run_experiment
-     reason: idv4 was ruled out by the physics check because xmv_10 is still moving 4.5x its normal amount an hour after the alarm, so the sticking-valve hypothesis idv14 is the leading candidate. It needs a simulation test to see whether it reproduces the large spreads in xmv_10 (4.9x) and xmeas_9 (4.4x).
-     result: {"hypothesis_id": "idv14", "distance_sigma": 3.044, "experiment_type": "comparison against recorded runs (not a fresh simulation)", "best_matching_recorded_run": 4, "recorded_runs_compared": 20, "worst_variables": [{"variable": "xmeas_21", "off_by_sigma": 6.77}, {"variable": "xmeas_9", "off_by_sigma": 5.22}, {"variable": "xmv_10", "off_by_sigma": 3.95}, {"variable": "xmeas_3", "off_by_sigma": 2.2}], "belief": {"idv14": 1.0}, "experiments_run": 1}
-
-[ 7] get_belief
-     reason: idv14 sits 3.04 sigma from the observation and badly misses xmeas_21 (6.77 sigma) and xmeas_9 (5.22 sigma). I need to see whether that distance passes the abstain cutoff before deciding to conclude or to test another fault.
-     result: {"ranking": [{"hypothesis_id": "idv14", "probability": 1.0, "prior": 1.7, "distance_sigma": 3.044, "tested": true, "mechanism": "A sticking reactor cooling water valve moves in jumps instead of smoothly, so cooling flow and reactor temperature oscillate while the controller keeps hunting the valve (xmv_10) around its setpoint."}], "margin": 1.0, "experiments_run": 1, "ruled_out": [{"id": "idv4", "reason": "reactor_cooling_step_settles: The reactor cooling water valve has not settled: from 1 h after the alarm it is still moving 4.5x as much as before it. A single step in the cooling water temperature is absorbed by one move of the valve, so the disturbance is still changing."}], "untested": []}
-
-[ 8] search_literature
-     reason: idv14 sits 3.04 sigma off and badly misses xmeas_21 (6.77 sigma) and xmeas_9 (5.22 sigma), so I need a second known fault to test. The classifier's runner-up idv10 (C feed temperature varies) is a varying disturbance that could keep xmv_10 swinging, and I need a citable passage before proposing it.
-     result: {"query": "C feed temperature random variation effect on reactor temperature and reactor cooling water valve oscillation", "passages": [{"source_id": "faultexplainer", "title": "FaultExplainer: Leveraging Large Language Models for Interpretable Fault Detection and Diagnosis", "text": "Fault 10 C Feed Temperature (Stream 4) & Random Variation", "score": 1.8203}, {"source_id": "faultexplainer", "title": "FaultExplainer: Leveraging Large Language Models for Interpretable Fault Detection and Diagnosis", "text": "[fault not in library] Reactor Cooling Water Inlet Temperature & Random Variation (alias 4,14)", "score": 1.6752}, {"source_id": "faultexplainer", "title": "FaultExplainer: Leveraging Large Language Models for Interpretable Fault Detection and Diagnosis", "text": "Fault 14 Reactor Cooling Water Valve & Sticking (alias 4, [fault not in library])", "score": 1.45}, {"source_id": "faultexplainer", "title": "FaultExplainer: Leveraging Large Language Models for Interpretable Fault Detection and Diagnosis", "text": "Fault 12 Condenser Cooling Water Inlet Temperature & Random Variation (alias [fault not in library], 15)", "score": 1.3969}, {"source_id": "faultexplainer", "title": "FaultExplainer: Leveraging Large Language Models for Interpretable Fault Detection and Diagnosis", "text": "Fault 9 D Feed Temperature (Stream 2) & Random Variation (alias 3)", "score": 1.2438}], "note": "[fault not in library] marks a fault the library has no recorded runs of: it cannot be proposed or 
-
-[ 9] propose_hypothesis
-     reason: idv14 sits 3.04 sigma off and misses xmeas_21 (6.77) and xmeas_9 (5.22), so I need a second known fault to test. idv10 is the classifier's runner-up and is an ongoing varying disturbance, which matches xmv_10 still moving 4.5x normal an hour after the alarm.
+[ 1] propose_hypothesis  [by the system]
+     reason: 
      result: {"accepted": true, "id": "idv10", "prior": 1.273, "total_hypotheses": 3}
 
-[10] run_experiment
-     reason: idv10 has been proposed but not yet tested. It needs a simulation test to see whether random C feed temperature variation fits better than idv14, which sat 3.04 sigma off and missed xmeas_21 (6.77 sigma) and xmeas_9 (5.22 sigma).
+[ 1] propose_hypothesis  [by the system]
+     reason: 
+     result: {"accepted": true, "id": "idv2", "prior": 0.489, "total_hypotheses": 4}
+
+[ 1] propose_hypothesis  [by the system]
+     reason: 
+     result: {"accepted": true, "id": "idv6", "prior": 1.045, "total_hypotheses": 5}
+
+[ 1] screen_hypotheses  [by the system]
+     reason: 
+     result: {"ruled_out": [{"id": "idv4", "reason": "reactor_cooling_step_settles: The reactor cooling water valve has not settled: from 1 h after the alarm it is still moving 4.5x as much as before it. A single step in the cooling water temperature is absorbed by one move of the valve, so the disturbance is still changing."}], "still_in_contention": ["idv14", "idv10", "idv2", "idv6"]}
+
+[ 1] plan:rank  [by the system]
+     reason: Ranked the five by 0.40 model + 0.30 classifier + 0.15 literature + 0.15 watch; testing idv14, idv10, idv2.
+     result: [{"id": "idv14", "score": 0.5489}, {"id": "idv10", "score": 0.3751}, {"id": "idv2", "score": 0.2043}, {"id": "idv6", "score": 0.1734}, {"id": "idv4", "score": 0.875}]
+
+[ 1] run_experiment  [by the system]
+     reason: 
+     result: {"hypothesis_id": "idv14", "distance_sigma": 3.044, "experiment_type": "comparison against recorded runs (not a fresh simulation)", "best_matching_recorded_run": 4, "recorded_runs_compared": 20, "worst_variables": [{"variable": "xmeas_21", "off_by_sigma": 6.77}, {"variable": "xmeas_9", "off_by_sigma": 5.22}, {"variable": "xmv_10", "off_by_sigma": 3.95}, {"variable": "xmeas_3", "off_by_sigma": 2.2}], "belief": {"idv14": 1.0}, "experiments_run": 1}
+
+[ 1] run_experiment  [by the system]
+     reason: 
      result: {"hypothesis_id": "idv10", "distance_sigma": 2.431, "experiment_type": "comparison against recorded runs (not a fresh simulation)", "best_matching_recorded_run": 19, "recorded_runs_compared": 20, "worst_variables": [{"variable": "xmeas_9", "off_by_sigma": 4.38}, {"variable": "xmv_10", "off_by_sigma": 3.32}, {"variable": "xmeas_24", "off_by_sigma": 2.4}, {"variable": "xmeas_38", "off_by_sigma": 1.99}], "belief": {"idv10": 0.779, "idv14": 0.221}, "experiments_run": 2}
 
-[11] declare_unknown
-     reason: Two known faults have now been tested, and both miss the very gauges that define this alarm: reactor temperature and the cooling water valve. The pattern of a varying, unsettled cooling disturbance points to a cause outside the library, so declaring unknown is the honest next step; if it is refused, that tells me idv10 is inside the cutoff.
-     result: {"verdict": "no known mechanism fits", "cutoff_sigma": 2.109, "tested": {"idv10": 2.431, "idv14": 3.044}, "nearest": "idv10", "reasoning": "Neither tested fault reproduces the key reactor gauges. idv14 sits 3.04 sigma off, missing xmeas_21 by 6.77 and xmeas_9 by 5.22 sigma. idv10 sits 2.43 sigma off, still missing xmeas_9 by 4.38 and xmv_10 by 3.32 sigma; idv4 was already ruled out because xmv_10 never settles."}
+[ 1] run_experiment  [by the system]
+     reason: 
+     result: {"hypothesis_id": "idv2", "distance_sigma": 2.815, "experiment_type": "comparison against recorded runs (not a fresh simulation)", "best_matching_recorded_run": 1, "recorded_runs_compared": 20, "worst_variables": [{"variable": "xmeas_10", "off_by_sigma": 6.56}, {"variable": "xmv_6", "off_by_sigma": 6.43}, {"variable": "xmeas_30", "off_by_sigma": 5.58}, {"variable": "xmeas_24", "off_by_sigma": 4.57}], "belief": {"idv10": 0.697, "idv14": 0.198, "idv2": 0.106}, "experiments_run": 3}
 
-[12] propose_new_cause  [REFUSED]
-     reason: declare_unknown was accepted because both tested faults exceed the 2.11 sigma cutoff. The evidence points to a continuously varying cooling water inlet temperature, so I predict a fluctuating, upward-shifted cooling valve and a fluctuating reactor temperature.
-     result: {"code": "tool_error", "message": "Each prediction must be about a different reading."}
+[ 1] declare_unknown  [by the system]
+     reason: 
+     result: {"verdict": "no known mechanism fits", "cutoff_sigma": 2.109, "tested": {"idv10": 2.431, "idv2": 2.815, "idv14": 3.044}, "nearest": "idv10", "reasoning": "Every tested known fault is past the 2.11 sigma cutoff; the nearest, idv10, is 2.43 sigma away."}
 
-[13] propose_new_cause
-     reason: My previous proposal was refused because two predictions used the same reading, so each reading now appears once. If the cooling water inlet temperature itself is wandering, the cooling valve, the reactor temperature and the cooling water outlet temperature should all fluctuate.
-     result: {"accepted": true, "plant_area": "reactor", "cause": "Random variation in reactor cooling water inlet temperature", "reasoning": "The reactor cooling valve xmv_10 keeps swinging an hour after the alarm, with a spread of 4.9x and still moving 4.5x normal, while reactor temperature xmeas_9 fluctuates at 4.4x spread around a near-normal mean. That points to an ongoing, varying cooling-side disturbance rather than a step (idv4 was ruled out), a sticking valve (idv14 at 3.04 sigma) or C feed temperature (idv10 at 2.43 sigma).", "predictions": [{"variable": "xmv_10", "direction": "varies"}, {"variable": "xmeas_9", "direction": "varies"}, {"variable": "xmeas_21", "direction": "varies"}], "test": null}
+[ 2] plan:new_cause
+     reason: The reactor temperature spiked 8.2 sigma while the cooling water valve opened aggressively (14.1 sigma) and has not settled, indicating the control system is continuously fighting an ongoing disturbance. The cooling water outlet temperature barely changed despite massive valve movement, suggesting the heat generation inside the reactor exceeds the cooling capacity—a classic runaway signature where
+     result: {"plant_area": "reactor", "cause": "Exothermic reaction runaway with active cooling system compensation", "predictions": [{"variable": "xmeas_7", "direction": "up"}, {"variable": "xmeas_8", "direction": "varies"}, {"variable": "xmeas_6", "direction": "up"}, {"variable": "xmv_5", "direction": "up"}]}
 
-[14] recommend_actions  [by the system]
-     reason: Reserved last call: the system asks for the recommended actions once a verdict is reached.
-     result: {"cause": null, "actions": [{"action": "Send a field operator to inspect the reactor area, starting with: Reactor cooling water flow valve, Reactor temperature, Reactor cooling water outlet temperature", "changes_the_plant": false, "addresses_the_cause": false, "approval": "no plant change"}, {"action": "Call the process engineer: no known mechanism fits (nearest known fault idv10, 2.43 sigma away, past the 2.11 sigma cutoff)", "changes_the_plant": false, "addresses_the_cause": false, "approval": "no plant change"}], "note": "No known mechanism fits, so no corrective action is on file. These steps inspect and escalate; none of them changes the plant."}
+[ 2] propose_new_cause  [by the system]
+     reason: 
+     result: {"accepted": true, "plant_area": "reactor", "cause": "Exothermic reaction runaway with active cooling system compensation", "reasoning": "The reactor temperature spiked 8.2 sigma while the cooling water valve opened aggressively (14.1 sigma) and has not settled, indicating the control system is continuously fighting an ongoing disturbance. The cooling water outlet temperature barely changed despite massive valve movement, suggesting the heat generation inside the reactor exceeds the cooling capacity\u2014a classic runaway signature where the controller keeps opening the valve but cannot stabilize the temperature.", "predictions": [{"variable": "xmeas_7", "direction": "up"}, {"variable": "xmeas_8", "direction": "varies"}, {"variable": "xmeas_6", "direction": "up"}, {"variable": "xmv_5", "direction": "up"}], "test": null}
+
+[ 2] test_predictions  [by the system]
+     reason: 
+     result: {"predictions": [{"variable": "xmeas_7", "direction": "up", "window_mean_sigma": 0.75, "held": false, "window_spread_ratio": 0.25}, {"variable": "xmeas_8", "direction": "varies", "window_mean_sigma": 0.07, "held": false, "window_spread_ratio": 1.12}, {"variable": "xmeas_6", "direction": "up", "window_mean_sigma": 0.26, "held": false, "window_spread_ratio": 0.82}, {"variable": "xmv_5", "direction": "up", "window_mean_sigma": 0.47, "held": false, "window_spread_ratio": 0.6}], "share_held": 0.0, "rule": "up/down held if the evidence-window mean moved that way by more than 2 sigma; varies held if the window's spread is over 2x normal"}
+
+[ 3] plan:report
+     reason: Wrote the operator report from the tool results.
+     result: {"report": "No known mechanism fits the alarm. All tested faults exceeded the cutoff: idv14 at 3.04 sigma, idv2 at 2.81 sigma, and idv10 at 2.43 sigma. Idv4 was ruled out because the reactor cooling water valve continues moving 4.5x above baseline one hour after the alarm, indicating an ongoing disturbance rather than a settled step. Physics checks found the reactor cooling circuit behaving inconsistently with unusual valve and temperature movements, but this is non-diagnostic. The condenser circuit showed minimal change. The proposed new cause\u2014exothermic reaction runaway with active cooling compensation\u2014failed all four predictions: reactor temperature, reactor level variation, feed temperature, and cooling valve position did not behave as expected. The persistent valve motion and circuit instability suggest a continuing or evolving disturbance not yet identified."}
+
+[ 3] recommend_actions  [by the system]
+     reason: Code asks for the recommended actions once the verdict is in.
+     result: {"cause": null, "actions": [{"action": "Send a field operator to inspect the reactor area, starting with: Reactor cooling water flow valve, Reactor temperature, Reactor cooling water outlet temperature", "changes_the_plant": false, "addresses_the_cause": false, "approval": "no plant change"}, {"action": "Call the process engineer: no known mechanism fits (nearest known fault idv10, 2.43 sigma away, past the 2.11 sigma cutoff)", "changes_the_plant": false, "addresses_the_cause": false, "approval": "no plant change"}, {"action": "Check the proposed cause on site: Exothermic reaction runaway with active cooling system compensation (0 of 4 predictions held; untested on the plant)", "changes_the_plant": false, "addresses_the_cause": false, "approval": "no plant change"}], "note": "No known mechanism fits, so no corrective action is on file. These steps inspect and escalate; none of them changes the plant."}
+
+Hypotheses, ranked by code (0.40 model + 0.30 classifier + 0.15 literature + 0.15 watch):
+  1. idv14 score 0.549 [tested, fit 3.04σ (fails)] model rank 2, quote: model
+  2. idv10 score 0.375 [tested, fit 2.43σ (fails)] model rank 3, quote: model
+  3. idv2 score 0.204 [tested, fit 2.81σ (fails)] model rank 4, quote: model
+  4. idv6 score 0.173 [proposed, not tested] model rank 5, quote: model
+  5. idv4 score 0.875 [ruled out by physics] model rank 1, quote: model
+
+Report (written by the model from the tool results):
+  No known mechanism fits the alarm. All tested faults exceeded the cutoff: idv14 at 3.04 sigma, idv2 at 2.81 sigma, and idv10 at 2.43 sigma. Idv4 was ruled out because the reactor cooling water valve continues moving 4.5x above baseline one hour after the alarm, indicating an ongoing disturbance rather than a settled step. Physics checks found the reactor cooling circuit behaving inconsistently with unusual valve and temperature movements, but this is non-diagnostic. The condenser circuit showed minimal change. The proposed new cause—exothermic reaction runaway with active cooling compensation—failed all four predictions: reactor temperature, reactor level variation, feed temperature, and cooling valve position did not behave as expected. The persistent valve motion and circuit instability suggest a continuing or evolving disturbance not yet identified.
 
 Ruled out by physics: idv4 (reactor_cooling_step_settles)
-Fits: idv10 2.43σ (fails), idv14 3.04σ (fails)
-Proposed new cause [reactor]: Random variation in reactor cooling water inlet temperature
+Fits: idv10 2.43σ (fails), idv2 2.81σ (fails), idv14 3.04σ (fails)
+Proposed new cause [reactor]: Exothermic reaction runaway with active cooling system compensation
+  xmeas_7 up: failed (window mean +0.75σ)
+  xmeas_8 varies: failed (window spread 1.12x normal)
+  xmeas_6 up: failed (window mean +0.26σ)
+  xmv_5 up: failed (window mean +0.47σ)

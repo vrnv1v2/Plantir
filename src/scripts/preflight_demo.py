@@ -2,6 +2,11 @@
 
     python src/scripts/preflight_demo.py            # run and print the table
     python src/scripts/preflight_demo.py --record   # ... then re-record demo_cache/ from the best runs
+    python src/scripts/preflight_demo.py --mode stepwise   # the tool-by-tool agent instead
+
+Agent mode is plan-then-test: the model proposes five known faults, code ranks
+them and tests the top three, code decides; the model may propose a new cause
+and writes the report (at most three model calls).
 
 Each case runs through the same model path as the web page's Agent mode
 (`app/web/server.py:web_provider`): every call live, limited to 20 s, a failed
@@ -78,9 +83,9 @@ class Recorder:
         return reply
 
 
-def run_case(demo: dict, sim, monitor, baseline, cut: float, provider) -> tuple[dict, object]:
+def run_case(demo: dict, sim, monitor, baseline, cut: float, provider, mode: str = "agent") -> tuple[dict, object]:
     start = time.perf_counter()
-    case = investigate(sim.load_case(demo["fault"], demo["run"]), monitor, baseline, mode="agent",
+    case = investigate(sim.load_case(demo["fault"], demo["run"]), monitor, baseline, mode=mode,
                        provider=provider, simulator=sim, corpus=Corpus(plant="tep"))
     seconds = time.perf_counter() - start
     known = demo["fault"] in sim.known
@@ -104,7 +109,10 @@ def run_case(demo: dict, sim, monitor, baseline, cut: float, provider) -> tuple[
            "source": case.model_source, "recommend": any(s["tool"] == "recommend_actions" and s["ok"]
                                                          for s in case.agent_steps)
            or any(r.tool == "recommend_actions" and r.outcome == "ok" for r in case.audit_log),
-           "xgb": f"{top.get('fault')} ({top.get('probability', 0):.2f})" if top else "n/a"}
+           "xgb": f"{top.get('fault')} ({top.get('probability', 0):.2f})" if top else "n/a",
+           "tested": len(case.fits), "ruled_out": ", ".join(case.belief.rejected) or "none",
+           "quote_fallbacks": sum(h.get("quote_source") == "retrieved" for h in case.plan if h["added"] == "model"),
+           "proposed_by_model": sum(h["added"] == "model" for h in case.plan)}
     return row, case
 
 
@@ -119,13 +127,15 @@ def best(rows: list[dict]) -> dict | None:
 
 
 def table(rows: list[dict]) -> list[str]:
-    out = ["| case | try | verdict | right | tool calls | refused | handed over | replayed steps | "
-           "plant area | predictions held | recommend_actions | xgboost | slowest call | total time |",
-           "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
+    out = ["| case | try | verdict | right | model calls | tested | ruled out by physics | quote fallbacks | "
+           "refused | handed over | replayed steps | plant area | predictions held | recommend_actions | "
+           "xgboost | slowest call | total time |",
+           "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
     for r in rows:
         held = f"{r['held']} of {r['n_pred']}" if r["n_pred"] else "n/a"
         out.append(f"| {r['fault'].upper()} run {r['run']} | {r['try']} | {r['verdict']} | "
-                   f"{'yes' if r['ok'] else '**NO**'} | {r['calls']} | {r['refused']} | "
+                   f"{'yes' if r['ok'] else '**NO**'} | {r['model_calls']} | {r['tested']} | {r['ruled_out']} | "
+                   f"{r['quote_fallbacks']} of {r['proposed_by_model']} | {r['refused']} | "
                    f"{'yes: ' + r['fallback'] if r['fallback'] else 'no'} | {r['replayed']} | "
                    f"{r['area'] or 'n/a'} | {held} | {'yes' if r['recommend'] else 'no'} | {r['xgb']} | "
                    f"{r['slowest_call_s']:.1f} s | {r['seconds']:.0f} s |")
@@ -136,6 +146,8 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--tries", type=int, default=2)
     ap.add_argument("--record", action="store_true", help="re-record demo_cache/ from the best run of each case")
+    ap.add_argument("--mode", choices=["agent", "stepwise"], default="agent",
+                    help="agent: plan-then-test (the web page's Agent mode); stepwise: tool by tool")
     args = ap.parse_args()
     os.environ.pop("FAULTLAB_LLM_CACHE", None)          # live: the cache is the safety net only
 
@@ -153,15 +165,15 @@ def main() -> int:
     for role, demo in web.DEMOS.items():
         for t in range(1, args.tries + 1):
             rec = Recorder(case_cache(web.web_provider(), case_name("tep", demo["fault"], demo["run"])))
-            row, case = run_case(demo, sim, monitor, baseline, cut, rec)
+            row, case = run_case(demo, sim, monitor, baseline, cut, rec, mode=args.mode)
             row.update(role=role, **{"try": t})
             rows.append(row)
             kept[(demo["fault"], t)] = (rec.live, case, row)
             print(f"{demo['fault']} run {demo['run']} try {t}: {row['verdict']}  right={row['ok']}  "
-                  f"calls={row['calls']}  refused={row['refused']}  handed_over={bool(row['fallback'])}  "
+                  f"model calls={row['model_calls']}  tested={row['tested']}  refused={row['refused']}  handed_over={bool(row['fallback'])}  "
                   f"replayed={row['replayed']}  {row['seconds']:.0f} s", flush=True)
 
-    lines = ["# Live demo pre-flight", "",
+    lines = [f"# Live demo pre-flight ({'plan-then-test agent' if args.mode == 'agent' else 'step-by-step agent'})", "",
              f"Model: {model}, called live; each call limited to {web.LIVE_TIMEOUT_S:g} s. Abstain cutoff "
              f"{cut:.2f} sigma. Generated by `python src/scripts/preflight_demo.py`; nothing here changes "
              "a threshold, a check or a case.", "", *table(rows), ""]
@@ -195,16 +207,17 @@ def main() -> int:
                 pick = chosen[demo["fault"]]
                 replayer = case_cache(CachingProvider(OfflineProvider(), cache),
                                       case_name("tep", demo["fault"], demo["run"]))
-                again, _ = run_case(demo, sim, monitor, baseline, cut, replayer)
+                again, _ = run_case(demo, sim, monitor, baseline, cut, replayer, mode=args.mode)
                 same = again["verdict"] == pick["verdict"] and not again["fallback"] and \
                     again["replayed"] == again["model_calls"]
                 lines.append(f"| {demo['fault'].upper()} run {demo['run']} | {pick['try']} | "
                              f"{len(kept[(demo['fault'], pick['try'])][0])} | "
                              f"{'reproduces: ' + again['verdict'] if same else 'DOES NOT reproduce: ' + again['verdict'] + (' (' + again['fallback'] + ')' if again['fallback'] else '')} |")
             lines.append("")
-    (RESULTS / "preflight.md").write_text("\n".join(lines), encoding="utf-8")
+    out = RESULTS / ("preflight.md" if args.mode == "agent" else "preflight_stepwise.md")
+    out.write_text("\n".join(lines), encoding="utf-8")
     print("\n".join(lines))
-    print(f"-> {(RESULTS / 'preflight.md').relative_to(SRC.parent).as_posix()}")
+    print(f"-> {out.relative_to(SRC.parent).as_posix()}")
     return 0
 
 

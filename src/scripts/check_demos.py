@@ -102,9 +102,21 @@ def write_trace(case, row: dict, cut: float) -> None:
     for s in case.agent_steps:
         lines.append(f"[{s['call']:>2}] {s['tool']}{'' if s['ok'] else '  [REFUSED]'}"
                      f"{'  [by the system]' if s.get('by') == 'code' else ''}")
-        lines.append(f"     reason: {s['reason']}")
+        lines.append("     reason: " + " ".join(str(s['reason'] or '').split()))
         lines.append(f"     result: {s['result']}")
         lines.append("")
+    if case.plan:
+        lines.append("Hypotheses, ranked by code (" + " + ".join(
+            f"{v:.2f} {k}" for k, v in case.plan[0]["weights"].items()) + "):")
+        for h in case.plan:
+            fit = f", fit {h['fit']:.2f}σ ({'passes' if h.get('passes') else 'fails'})" if "fit" in h else ""
+            lines.append(f"  {h['order']}. {h['id']} score {h['score']:.3f} [{h['status']}{fit}] "
+                         + ("added by code" if h["added"] == "code" else f"model rank {h['model_rank']}")
+                         + (f", quote: {h['quote_source']}" if h.get("quote_source") else ""))
+        lines.append("")
+    if case.model_report:
+        lines += ["Report (written by the model from the tool results):",
+                  "  " + " ".join(case.model_report.split()), ""]
     if case.belief.rejected:
         lines.append("Ruled out by physics: " + "; ".join(f"{h} ({r.split(':', 1)[0]})"
                                                        for h, r in case.belief.rejected.items()))
