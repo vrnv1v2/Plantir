@@ -504,6 +504,12 @@ body.presenter .notes { display: flex; }
 .notes .nav button { flex: 1; min-height: 44px; font: 600 15px 'IBM Plex Mono', monospace; color: #e9edf0; background: #252a2f; border: 1px solid #3b434b; cursor: pointer; }
 .notes .nav button:hover { border-color: var(--amber); }
 .notes .hint { font: 12px 'IBM Plex Mono', monospace; color: #5d666e; }
+/* Drag the panel's left edge to size it; double-click the edge to reset. */
+.notes-grip { position: absolute; left: -8px; top: 0; bottom: 0; width: 16px; cursor: col-resize; touch-action: none; z-index: 1; }
+.notes-grip::after { content: ""; position: absolute; left: 6px; top: 50%; width: 4px; height: 56px; margin-top: -28px; border-radius: 2px; background: var(--amber); opacity: .55; transition: opacity .2s; }
+.notes-grip:hover::after, body.resizing .notes-grip::after { opacity: 1; }
+body.resizing { cursor: col-resize; user-select: none; }
+body.resizing .slide { transition: none; }
 .slide aside.speaker { display: none; }
 .edit-hotzone { position: fixed; top: 0; left: 0; width: 80px; height: 80px; z-index: 10000; cursor: pointer; }
 .edit-toggle { position: fixed; top: 16px; left: 16px; z-index: 10001; opacity: 0; pointer-events: none; transition: opacity .3s; background: #252a2f; color: #ffb020; border: 1px solid #ffb020; font: 13px 'IBM Plex Mono', monospace; padding: 8px 12px; cursor: pointer; }
@@ -1018,11 +1024,12 @@ Honeywell just put a language-model assistant in control rooms, so buyers will p
 <div class="progress" id="progress"></div>
 <div class="counter-ui" id="counterUi"></div>
 <aside class="notes" id="notes" aria-label="Speaker notes">
+    <div class="notes-grip" id="notesGrip" title="Drag to resize · double-click to reset"></div>
     <div class="h"><span id="notesCount"></span><button class="timer" id="notesTimer" title="Click to restart the timer">00:00</button></div>
     <div id="notesBody"></div>
     <div class="next" id="notesNext"></div>
     <div class="nav"><button id="notesPrev">← Back</button><button id="notesFwd">Next →</button></div>
-    <div class="hint">N hides this panel · record only the slide on the left</div>
+    <div class="hint">Drag the left edge to resize · N hides this panel · record only the slide on the left</div>
 </aside>
 <div class="edit-hotzone"></div>
 <button class="edit-toggle" id="editToggle" title="Edit mode (E)">EDIT</button>
@@ -1083,6 +1090,25 @@ class SlidePresentation {
         document.getElementById('notesPrev').addEventListener('click', e => { e.currentTarget.blur(); this.go(-1); });
         document.getElementById('notesFwd').addEventListener('click', e => { e.currentTarget.blur(); this.go(1); });
         document.getElementById('notesTimer').addEventListener('click', () => { this.t0 = Date.now(); });
+        // Resizable notes: the width is the distance from the pointer to the window's right edge.
+        const root = document.documentElement, grip = document.getElementById('notesGrip');
+        const setW = w => {
+            if (w == null) root.style.removeProperty('--pw');
+            else root.style.setProperty('--pw', Math.round(Math.max(260, Math.min(w, innerWidth - 320))) + 'px');
+            this.rescale();
+        };
+        try { const w = parseFloat(localStorage.getItem('plantir-notes-width')); if (w > 0) setW(w); } catch (e) {}
+        grip.addEventListener('pointerdown', e => {
+            e.preventDefault(); grip.setPointerCapture(e.pointerId); document.body.classList.add('resizing');
+        });
+        grip.addEventListener('pointermove', e => { if (grip.hasPointerCapture(e.pointerId)) setW(innerWidth - e.clientX); });
+        const done = e => {
+            if (!document.body.classList.contains('resizing')) return;
+            document.body.classList.remove('resizing');
+            try { localStorage.setItem('plantir-notes-width', parseFloat(getComputedStyle(root).getPropertyValue('--pw')) || ''); } catch (err) {}
+        };
+        grip.addEventListener('pointerup', done); grip.addEventListener('pointercancel', done);
+        grip.addEventListener('dblclick', () => { setW(null); try { localStorage.removeItem('plantir-notes-width'); } catch (e) {} });
         this.t0 = Date.now();
         setInterval(() => {
             const sec = Math.floor((Date.now() - this.t0) / 1000);
