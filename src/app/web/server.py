@@ -42,7 +42,7 @@ from faultlab.knowledge.corpus import Corpus  # noqa: E402
 from faultlab.llm.provider import (  # noqa: E402
     CachingProvider, ReplayOnFailureProvider, case_cache, case_name, make_provider, model_label,
 )
-from faultlab.orchestrator import MAX_TOOL_CALLS, investigate  # noqa: E402
+from faultlab.orchestrator import MAX_TOOL_CALLS, PLAN_CALLS, investigate  # noqa: E402
 from faultlab.plant import catalog, model, tep_dictionary  # noqa: E402
 from faultlab.plant.backends import LocalPlantSimulator, make_simulator  # noqa: E402
 from faultlab.plant.dictionary import lookup  # noqa: E402
@@ -102,8 +102,10 @@ def model_status() -> dict:
     cached = isinstance(provider, CachingProvider) and provider.folder.is_dir() \
         and any(provider.folder.rglob("*.json"))
     if live:
-        note = ("A language model is connected and called live: it chooses each step; code runs and "
-                f"judges every one. A call that fails or takes over {LIVE_TIMEOUT_S:g} s is replayed from "
+        note = ("A language model is connected and called live. Agent: it proposes five hypotheses, code "
+                "ranks them and tests the top three, code decides (at most three model calls). Step-by-step: "
+                f"it chooses each tool, up to {MAX_TOOL_CALLS} calls. Code runs and judges every step. "
+                f"A call that fails or takes over {LIVE_TIMEOUT_S:g} s is replayed from "
                 "the recordings if that exact step was recorded, or the scripted investigator finishes the case.")
     elif cached:
         note = ("No model is connected, but recorded model replies (FAULTLAB_LLM_CACHE) will replay "
@@ -111,7 +113,10 @@ def model_status() -> dict:
     else:
         note = "No model is configured (.env), so cases run with the scripted investigator."
     return {"agent_available": live or cached, "default": "agent" if live or cached else "scripted",
-            "note": note}
+            "note": note,
+            "options": [{"id": "agent", "label": "Agent: plan, then test the top 3", "model": True},
+                        {"id": "stepwise", "label": "Step-by-step agent", "model": True},
+                        {"id": "scripted", "label": "Scripted (no model)", "model": False}]}
 
 
 # --------------------------------------------------------------------------- #
@@ -213,7 +218,7 @@ class Job:
     def __init__(self, plant: str, fault: str, run: int, hidden: bool, mode: str = "scripted"):
         self.id = uuid.uuid4().hex[:10]
         self.plant, self.fault, self.run, self.hidden = plant, fault, run, hidden
-        self.mode = mode                     # agent | scripted
+        self.mode = mode                     # agent (plan-then-test) | stepwise | scripted
         self.events: list[dict] = []
         self.status = "running"          # running | done | error
         self.error = ""
@@ -380,7 +385,8 @@ class Job:
         if st is None:
             return {"tool": tool, "by": "code", "reason": None}
         first = re.split(r"(?<=[.!?])\s", st["reason"].strip(), maxsplit=1)[0][:260]
-        return {"tool": tool, "by": "model", "reason": first, "call": st["call"], "of": MAX_TOOL_CALLS,
+        of = MAX_TOOL_CALLS if self.mode == "stepwise" else PLAN_CALLS
+        return {"tool": tool, "by": "model", "reason": first, "call": st["call"], "of": of,
                 "latency_s": st.get("latency_s"), "tokens": st.get("tokens"),
                 "origin": st.get("origin", "live"), "live_error": st.get("live_error"),
                 "raw": st.get("raw", "")}
@@ -389,6 +395,24 @@ class Job:
         """The numbers a stage of the animated page draws, straight from the tool's result."""
         if not ok:
             return None
+        if tool == "plan:generate":
+            return {"hypotheses": [{"id": h["id"], "label": label(self.plant, h["id"]), "rank": h["model_rank"],
+                                    "added": h["added"], "reason": h["reason"]} for h in data.get("hypotheses", [])],
+                    "dropped": data.get("dropped", [])}
+        if tool == "plan:rank":
+            return {"weights": data.get("weights"), "will_test": data.get("will_test", []),
+                    "ranked": [{"id": h["id"], "label": label(self.plant, h["id"]), "order": h["order"],
+                                "model_rank": h["model_rank"], "added": h["added"], "reason": h["reason"],
+                                "components": h["components"], "score": h["score"], "status": h["status"],
+                                "ruled_out": h["ruled_out"], "quote_source": h.get("quote_source")}
+                               for h in data.get("ranked", [])]}
+        if tool == "plan:new_cause":
+            return {"area": data.get("plant_area"), "cause": data.get("cause"),
+                    "predictions": [{"key": q.get("variable"), "name": name(q.get("variable", "")),
+                                     "direction": q.get("direction")} for q in data.get("predictions") or []
+                                    if isinstance(q, dict)]}
+        if tool == "plan:report":
+            return {"report": data.get("report", "")}
         if tool == "run_physics_checks":
             return {"checks": [{"name": c["name"].replace("_", " "), "status": c["status"],
                                 "message": c["message"]} for c in data.get("checks", [])]}
@@ -549,6 +573,27 @@ class Job:
                       "; ".join(f"{name(r['variable'])} {r['direction']}: {'held' if r['held'] else 'failed'} "
                                 + (f"(spread {r.get('window_spread_ratio', 0):.1f}x normal)" if r["direction"] == "varies"
                                    else f"({r['window_mean_sigma']:+.1f} sigma)") for r in rows) + "." + weak, **who)
+        elif tool == "plan:generate":
+            hs = data.get("hypotheses", [])
+            by_model = [label(self.plant, h["id"]) for h in hs if h["added"] == "model"]
+            added = [label(self.plant, h["id"]) for h in hs if h["added"] == "code"]
+            dropped = data.get("dropped", [])
+            self.emit("plan", f"The model proposed {len(by_model)} hypothes{'is' if len(by_model) == 1 else 'es'}",
+                      "; ".join(by_model) + "." + (f" Added by code to make five: {'; '.join(added)}." if added else "")
+                      + (f" Dropped (not a known fault, or a repeat): {', '.join(map(str, dropped))}." if dropped else ""),
+                      **who)
+        elif tool == "plan:rank":
+            w = data.get("weights") or {}
+            self.emit("plan", "Code ranked the five; testing " + ", ".join(
+                          label(self.plant, h) for h in data.get("will_test", [])),
+                      "Score = " + " + ".join(f"{v:.2f} x {k}" for k, v in w.items())
+                      + ". Ruled out by physics: never tested.", **who)
+        elif tool == "plan:new_cause":
+            self.emit("plan", f"The model proposed a new cause in the {data.get('plant_area')}: {data.get('cause')}",
+                      f"{len(data.get('predictions') or [])} predictions, to be tested by code.", **who)
+        elif tool == "plan:report":
+            self.emit("plan", "The model wrote the report from the tool results",
+                      data.get("report", "")[:1200], **who)
         elif tool == "recommend_actions":
             self.emit("actions", f"Looked up {len(data.get('actions', []))} recommended action(s)",
                       data.get("note", ""), **who)
@@ -645,6 +690,11 @@ class Job:
             "model_source": case.model_source if self.mode in ("agent", "stepwise") else "scripted (no model)",
             "fallback": case.fallback,
             "fallback_title": FALLBACK_TITLE if case.fallback else None,
+            "plan": [{k: h.get(k) for k in ("id", "order", "model_rank", "added", "reason", "components",
+                                             "weights", "score", "status", "ruled_out", "fit", "passes",
+                                             "quote_source", "second_round")}
+                     | {"label": label(plant, h["id"])} for h in case.plan],
+            "model_report": case.model_report,
             "classifier": self._classifier_panel(), "faultlab": self._faultlab_panel(threshold),
             "case": None if self.hidden else {"fault": label(plant, self.fault), "run": self.run},
             "window": self._window(),

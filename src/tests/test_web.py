@@ -340,3 +340,39 @@ def test_the_web_provider_is_live_with_a_time_limit(monkeypatch):
     p = web.web_provider()
     assert isinstance(p, ReplayOnFailureProvider) and p.timeout == 20 and p.model == "test-model"
     assert p.folder == web.DEMO_CACHE
+
+
+def _plan_replies(demo):
+    five = json.dumps({"hypotheses": [{"id": h, "rank": i + 1, "reason": f"the gauges point to {h}",
+                                       "source_id": "x", "quote": "y"}
+                                      for i, h in enumerate(["idv4", "idv14", "idv10", "idv2", "idv6"])]})
+    new_cause = json.dumps({"plant_area": "feeds", "cause": "a feed header pressure loss",
+                            "reasoning": "feed flows moved together",
+                            "predictions": [{"variable": "xmeas_1", "direction": "down"},
+                                            {"variable": "xmeas_4", "direction": "varies"},
+                                            {"variable": "xmeas_9", "direction": "up"}]})
+    report = json.dumps({"report": "As the tools report."})
+    return [five, report] if demo == "known" else [five, new_cause, report]
+
+
+@pytest.mark.parametrize("demo", ["known", "hidden"])
+def test_agent_mode_streams_the_plan_and_the_page_still_loads(base, monkeypatch, demo):
+    monkeypatch.setattr(web, "PROVIDER_FACTORY", lambda: MockProvider(replies=_plan_replies(demo)))
+    _, events, res = _run(base, {"demo": demo, "mode": "agent"})
+    assert res["fallback"] is None and res["mode"] == "agent"
+    model = [e for e in events if e.get("by") == "model"]
+    assert model and all(e["of"] == 3 and e["tool"].startswith("plan:") for e in model)
+    rank = next(e for e in events if e.get("tool") == "plan:rank")
+    assert len(rank["info"]["ranked"]) == 5 and len(rank["info"]["will_test"]) == 3
+    assert len(res["plan"]) == 5 and sum(h["status"] == "tested" for h in res["plan"]) == 3
+    assert res["model_report"]
+    assert res["faultlab"]["verdict"] == EXPECT[demo]
+    if demo == "hidden":
+        assert res["faultlab"]["new_cause"]["n"] == 3
+        seen = json.dumps([events, res]).lower()
+        assert "idv7" not in seen and "header pressure loss" in seen     # the model's words, not a fault name
+    opts = _get(f"{base}/api/options")
+    assert [o["id"] for o in opts["modes"]["options"]] == ["agent", "stepwise", "scripted"]
+    for path in ("/", "/classic"):
+        with urllib.request.urlopen(base + path, timeout=30) as r:
+            assert r.status == 200
