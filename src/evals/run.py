@@ -605,6 +605,95 @@ def summarise(df: pd.DataFrame) -> str:
     return "\n".join(out)
 
 
+# --------------------------------------------------------------------------- #
+# The plan-then-test agent, next to the scripted investigator, on the same cases.
+# --------------------------------------------------------------------------- #
+def method_top3_agent(suite: Suite, observed, truth, provider, second_round: bool = False) -> dict:
+    """investigate(mode="agent") on one case: the verdict, and what the model cost."""
+    case = investigate(observed, suite.monitor, suite.baseline, mode="agent", provider=provider,
+                       simulator=suite.simulator, corpus=suite.corpus, second_round=second_round)
+    predicted = case.conclusion["hypothesis_id"] if case.conclusion else ABSTAIN if case.unknown else None
+    model_steps = [s for s in case.agent_steps if s.get("by") == "model"]
+    return {"predicted": predicted, "handed_over": bool(case.fallback), "fallback": case.fallback or "",
+            "tokens": case.tokens, "model_calls": len(model_steps),
+            "tested": sum(h["status"] == "tested" for h in case.plan),
+            "quote_fallbacks": sum(h.get("quote_source") == "retrieved" for h in case.plan if h["added"] == "model"),
+            "model_proposals": sum(h["added"] == "model" for h in case.plan),
+            "truth_ruled_out": any(h["id"] == truth and h["ruled_out"] for h in case.plan)}
+
+
+def run_agent_suite(runs: int = 3, second_round: bool = False) -> tuple[pd.DataFrame, dict]:
+    """Known and unknown faults of the even split, the first `runs` testing runs of each:
+    the scripted investigator (as in even_split.md) and the top-3 agent on the same cases."""
+    from faultlab.llm.provider import case_cache, case_name, make_provider, model_label
+
+    first = make_provider()
+    if first.name == "offline":
+        raise SystemExit("No model is configured (.env): the agent rows need one. Nothing was run.")
+    suite = Suite.build(plant="tep", split="even")
+    threshold = calibrate_tep_abstain(suite)
+    rng = random.Random(0)
+    agent_name = "faultlab (top-3 agent" + (", second round)" if second_round else ")")
+    rows: list[dict] = []
+    for condition, faults in (("known", list(suite.simulator.known)), ("unknown", list(tep_dictionary.UNKNOWN_FAULTS))):
+        for truth in faults:
+            for run in suite.simulator.runs(truth, "test")[:runs]:
+                observed = suite.simulator.load_case(truth, run)
+                target = truth if condition == "known" else ABSTAIN
+                o = method_faultlab(suite, observed, truth, suite.candidates, rng, abstain_sigma=threshold)
+                rows.append({"condition": condition, "method": "faultlab (scripted)", "truth": truth, "run": run,
+                             "predicted": o.predicted, "correct": o.predicted == target,
+                             "truth_ruled_out": o.truth_ruled_out and condition == "known"})
+                provider = case_cache(make_provider(), case_name("tep", truth, run))
+                a = method_top3_agent(suite, observed, truth, provider, second_round=second_round)
+                rows.append({"condition": condition, "method": agent_name, "truth": truth, "run": run,
+                             "correct": a["predicted"] == target, **a,
+                             "truth_ruled_out": a["truth_ruled_out"] and condition == "known"})
+                print(f"{truth} run {run}: scripted {o.predicted}  agent {a['predicted']}"
+                      f"{'  HANDED OVER: ' + a['fallback'] if a['handed_over'] else ''}", flush=True)
+    return pd.DataFrame(rows), {"threshold": threshold, "model": model_label(first), "runs": runs,
+                                "second_round": second_round}
+
+
+def summarise_agent(df: pd.DataFrame, notes: dict) -> str:
+    out = [f"## TEP even split: the top-3 agent ({notes['model']}) vs the scripted investigator", "",
+           f"- The first {notes['runs']} testing runs of each fault: known IDV "
+           + ", ".join(f.replace("idv", "") for f in tep_dictionary.KNOWN_FAULTS) + "; unknown IDV "
+           + ", ".join(f.replace("idv", "") for f in tep_dictionary.UNKNOWN_FAULTS)
+           + f" (correct = \"{ABSTAIN}\").",
+           f"- Same cases, same evidence window, same abstain cutoff ({notes['threshold']:.2f} sigma, "
+           "calibrated on training runs only), same physics checks. Code decides every verdict.",
+           "- Agent: the model proposes 5 known faults, code ranks them (orchestrator.PLAN_WEIGHTS) and "
+           "tests the top 3" + (", then the other 2 if all 3 fail (SECOND_ROUND on)." if notes["second_round"]
+                                else " (SECOND_ROUND off)."),
+           "- A hand-over is a case the scripted investigator finished after a model failure; its verdict "
+           "counts. Accuracy by run, 95% bootstrap interval.", "",
+           "| method | known: names the fault | unknown: nothing known fits |", "|---|---|---|"]
+    for method in df["method"].unique():
+        cells = []
+        for condition in ("known", "unknown"):
+            m = df[(df["method"] == method) & (df["condition"] == condition)]
+            lo, hi = bootstrap_ci(list(m["correct"]))
+            cells.append(f"{m['correct'].mean():.0%} [{lo:.0%}-{hi:.0%}] (n={len(m)})")
+        out.append(f"| {method} | {cells[0]} | {cells[1]} |")
+    ag = df[df["method"].str.startswith("faultlab (top-3")]
+    n = len(ag)
+    out += ["", f"Agent, per case: hand-overs {int(ag['handed_over'].sum())} of {n}; "
+            f"model calls {ag['model_calls'].mean():.1f}; tokens {ag['tokens'].mean():.0f}; "
+            f"hypotheses tested {ag['tested'].mean():.1f}; model quotes that failed to verify and fell back to "
+            f"a retrieved passage {int(ag['quote_fallbacks'].sum())} of {int(ag['model_proposals'].sum())}.",
+            f"Physics ruled out the true cause in {int(df['truth_ruled_out'].sum())} known cases (must be 0)."]
+    hand = ag[ag["handed_over"]]
+    if len(hand):
+        out += ["", "Hand-overs: " + "; ".join(f"{r.truth} run {r.run}: {r.fallback}" for r in hand.itertuples())]
+    for method, g in df.groupby("method", sort=False):
+        out += ["", f"{method} per fault: " + "; ".join(
+            f"{t.replace('idv', 'IDV ')} {h['correct'].mean():.0%}"
+            + (f" (said {', '.join(map(str, h[~h['correct']]['predicted']))})" if (~h["correct"]).any() else "")
+            for t, h in g.groupby("truth", sort=False))]
+    return "\n".join(out) + "\n"
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--seeds", type=int, default=3)
@@ -614,9 +703,21 @@ def main() -> int:
     ap.add_argument("--runs", type=int, default=10, help="tep: testing runs per fault (max 10)")
     ap.add_argument("--split", choices=sorted(tep_dictionary.SPLITS), default=tep_dictionary.DEFAULT_SPLIT,
                     help="tep: which faults the agent knows (see tep_dictionary.SPLITS)")
+    ap.add_argument("--agent", action="store_true",
+                    help="tep: the top-3 agent (model from .env) vs scripted; costs model calls")
+    ap.add_argument("--agent-runs", type=int, default=3, help="with --agent: testing runs per fault")
+    ap.add_argument("--second-round", action="store_true", help="with --agent: SECOND_ROUND on")
     args = ap.parse_args()
 
-    if args.plant == "tep" and args.split == "even":
+    if args.agent:
+        df, notes = run_agent_suite(runs=args.agent_runs, second_round=args.second_round)
+        text = summarise_agent(df, notes)
+        print(text)
+        out = RESULTS / ("top3_agent_second_round.md" if args.second_round else "top3_agent.md")
+        RESULTS.mkdir(exist_ok=True)
+        out.write_text(text, encoding="utf-8")
+        print(f"table -> {out.relative_to(RESULTS.parent)}")
+    elif args.plant == "tep" and args.split == "even":
         df, notes = run_even_suite(runs=args.runs, quick=args.quick)
         text = summarise_even(df, notes)
         print(text)
