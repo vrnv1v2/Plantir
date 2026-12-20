@@ -40,8 +40,44 @@ Methods compared
     faultlab            the full loop.
     xgboost             even split only, if models/xgb_even.json exists: a
                         supervised classifier. Always names a known fault.
+    llm-alone           even split, model connected: the same window and fault
+                        list, no experiments.
+    agent               even split, model connected: the plan-then-test agent
+                        (orchestrator.investigate_plan_then_test, the product's
+                        Agent mode): the model proposes five, code tests the top
+                        three. Hand-overs to the scripted investigator are
+                        counted and reported.
+    agent (stepwise)    with --stepwise-agent: the tool-by-tool loop
+                        (orchestrator.investigate_with_agent), AGENT_CALLS calls.
 
-Reported
+Metrics (even split; every number in results/even_split.md is one of these)
+    case                one recorded testing run. 10 per fault: 70 known-fault
+                        cases (IDV 2, 4, 6, 8, 10, 12, 14) and 50 unknown-fault
+                        cases (IDV 1, 5, 7, 11, 13).
+    accuracy            correct cases / cases, per method and condition.
+                        Known: correct = names the true fault. Unknown: correct
+                        = answers "no known mechanism fits"; naming any fault is
+                        wrong. No answer (model error, unusable reply) is wrong
+                        in both conditions.
+    95% interval        bootstrap over cases: resample the cases with
+                        replacement 2000 times, recompute accuracy, keep the
+                        2.5th-97.5th percentiles (`bootstrap_ci`).
+    paired table        the same cases under two methods, counted as both
+                        right / only the first / only the second / both wrong.
+                        agent vs faultlab: what the model adds when both run
+                        the same experiments. agent vs llm-alone: what the
+                        experiments add for the same model.
+    hand-over rate      share of agent cases the scripted investigator finished
+                        (model error, or AGENT_CALLS calls used without a
+                        verdict). Those answers are not the model's, so the
+                        agent's accuracy on the cases it finished itself is
+                        reported next to it.
+    model calls, refused calls, tokens    per agent case (median, mean, median);
+                        total tokens per model method, the basis of the cost.
+    new-cause share held  reported, but not evidence: the predictions are
+                        checked against the same window the model was shown.
+
+Reported (the CSTR and --split all suites)
     top-1 and top-3 accuracy, with a bootstrap interval
     experiments used per diagnosis
     whether the physics checks ever ruled out the true cause (must be zero)
@@ -83,6 +119,7 @@ class Outcome:
     ranking: list[str]
     experiments: int
     truth_ruled_out: bool = False
+    extra: dict = field(default_factory=dict)   # per-method details (agent: hand-over, calls, tokens)
 
     @property
     def top1(self) -> bool:
@@ -368,6 +405,12 @@ def load_xgboost(known: list[str], monitor=None):
 LLM_SYSTEM = ("You diagnose faults on the Tennessee Eastman plant from sensor data. You may name "
               "only one of the listed known faults, or say none of them fits. Answer with JSON only.")
 
+# The same per-reply limit as the agent's, taken from the agent loop so the two
+# cannot drift apart. Models that think before answering spend the limit on thinking
+# first: at 200 tokens claude-haiku-5-5 returned an empty reply on 105 of 120 cases,
+# which scored as "no answer" rather than as a judgement.
+from faultlab.orchestrator import MAX_TOKENS_PER_CALL as LLM_REPLY_TOKENS
+
 
 def method_llm(suite: Suite, observed, truth, allowed, provider) -> Outcome:
     """The model alone: the case's evidence window and the known faults, no experiments.
@@ -389,14 +432,141 @@ def method_llm(suite: Suite, observed, truth, allowed, provider) -> Outcome:
               "The readings that moved most, over the hour around the alarm (in standard "
               f"deviations of normal operation):\n{readings}\n\n"
               'Reply with JSON only: {"answer": one fault id from the list, or "none"}.')
-    raw = provider.complete(prompt, system=LLM_SYSTEM, max_tokens=200, temperature=0.0).json()
+    reply = provider.complete(prompt, system=LLM_SYSTEM, max_tokens=LLM_REPLY_TOKENS, temperature=0.0)
+    raw = reply.json()
     answer = raw.get("answer") if isinstance(raw, dict) else None
     predicted = ABSTAIN if answer == "none" else (answer if answer in allowed else None)
-    return Outcome("llm-alone", truth, predicted, [predicted] if predicted else [], 0)
+    return Outcome("llm-alone", truth, predicted, [predicted] if predicted else [], 0,
+                   extra={"tokens": int(reply.tokens or 0)})
 
 
-def run_even_suite(runs: int = 10, quick: bool = False) -> tuple[pd.DataFrame, dict]:
-    """Known and unknown conditions on the even split. Returns rows and run notes."""
+# Tool calls the agent gets per case in the evaluation. 8 is the fewest that reach either
+# verdict with the alarm read first: get_alarm, list_mechanisms, search_literature, two
+# proposals and two experiments leave the 8th for conclude or declare_unknown (which
+# needs at least two tested faults). The product loop's own limit is
+# orchestrator.MAX_TOOL_CALLS (14).
+AGENT_CALLS = 8
+
+
+def method_agent(suite: Suite, observed, truth, allowed, provider, abstain_sigma: float) -> Outcome:
+    """The plan-then-test agent (`orchestrator.investigate_plan_then_test`), scored like the rest.
+
+    The case holds the readings only, never `truth`. The answer is code's verdict:
+    the tested fault it concluded, or "no known mechanism fits". A model failure
+    before the verdict hands the case to the scripted investigator; such answers
+    are flagged in `extra["handed_over"]` and reported separately.
+    """
+    load_tools()
+    from faultlab.orchestrator import investigate_plan_then_test
+    case = new_investigation(observed, suite.monitor, suite.baseline,
+                             simulator=suite.simulator, corpus=suite.corpus)
+    case.abstain_sigma = abstain_sigma
+    investigate_plan_then_test(case, ToolContext(case=case, actor="agent:investigator"), provider)
+    predicted = case.conclusion["hypothesis_id"] if case.conclusion else ABSTAIN if case.unknown else None
+    model_steps = [st for st in case.agent_steps if st.get("by") == "model"]
+    test = (case.new_cause or {}).get("test") or {}
+    extra = {"handed_over": bool(case.fallback), "calls": len(model_steps),
+             "refused": sum(not st["ok"] for st in model_steps), "tokens": int(case.tokens),
+             "new_cause_share_held": test.get("share_held")}
+    return Outcome("agent", truth, predicted, [h for h, _ in case.belief.ranked()],
+                   case.experiments_run, extra=extra)
+
+
+def method_agent_stepwise(suite: Suite, observed, truth, allowed, provider, abstain_sigma: float,
+                          max_calls: int = AGENT_CALLS) -> Outcome:
+    """The model-driven loop (`orchestrator.investigate_with_agent`), scored like the rest.
+
+    The case holds the readings only, never `truth`. The recorded library serves
+    known faults only, so an unknown fault can be neither listed (`list_mechanisms`)
+    nor tested. The answer is the agent's conclusion, "no known mechanism fits" if
+    it declared that, or no answer (wrong in both conditions).
+
+    A model error, or `max_calls` calls without finishing, hands the case to the scripted
+    investigator; such answers are not the model's, so they are flagged in
+    `extra["handed_over"]` and reported separately.
+    """
+    load_tools()
+    from faultlab.orchestrator import investigate_with_agent
+    case = new_investigation(observed, suite.monitor, suite.baseline,
+                             simulator=suite.simulator, corpus=suite.corpus)
+    case.abstain_sigma = abstain_sigma
+    investigate_with_agent(case, ToolContext(case=case, actor="agent:investigator"), provider,
+                           max_calls=max_calls)
+    if case.conclusion:
+        predicted = case.conclusion["hypothesis_id"]
+    elif case.unknown:
+        predicted = ABSTAIN
+    else:
+        predicted = None
+    test = (case.new_cause or {}).get("test") or {}
+    extra = {"handed_over": bool(case.fallback), "calls": len(case.agent_steps),
+             "refused": sum(not st["ok"] for st in case.agent_steps), "tokens": int(case.tokens),
+             "new_cause_share_held": test.get("share_held")}
+    return Outcome("agent (stepwise)", truth, predicted, [h for h, _ in case.belief.ranked()],
+                   case.experiments_run, extra=extra)
+
+
+def paired(df: pd.DataFrame, a: str, b: str, title: str) -> list[str]:
+    """Two methods on the same cases: where they agree and where one alone is right."""
+    key = ["condition", "truth", "run"]
+    x = df[df["method"] == a].set_index(key)["correct"]
+    y = df[df["method"] == b].set_index(key)["correct"]
+    if x.empty or y.empty:
+        return []
+    j = pd.concat([x.rename("a"), y.rename("b")], axis=1, join="inner")
+    out = ["", f"{title}:", "", f"| condition | both right | only {a} | only {b} | both wrong |",
+           "|---|---|---|---|---|"]
+    for cond in ("known", "unknown"):
+        g = j.loc[cond] if cond in j.index.get_level_values(0) else j.iloc[0:0]
+        cnt = lambda u, v: int(((g["a"] == u) & (g["b"] == v)).sum())
+        out.append(f"| {cond} | {cnt(True, True)} | {cnt(True, False)} | {cnt(False, True)} | "
+                   f"{cnt(False, False)} |")
+    return out
+
+
+def agent_comparison(df: pd.DataFrame) -> list[str]:
+    """What the model adds on top of the scripted loop (same experiments, fixed order),
+    and what experiments add to the model (llm-alone: the same model, one call, none run)."""
+    return (paired(df, "agent", "faultlab", "Same cases, agent vs the scripted investigator "
+                                            "(both run experiments on the same library)")
+            + paired(df, "agent", "llm-alone", "Same cases, agent (with experiments) vs llm-alone "
+                                               "(same model, no experiments)"))
+
+
+def agent_notes(df: pd.DataFrame) -> list[str]:
+    """How much of the agent's score is the model's own: hand-overs, refusals, tokens."""
+    out: list[str] = agent_comparison(df)
+    if "x_tokens" in df:
+        tok = df.groupby("method")["x_tokens"].sum()
+        tok = tok[tok > 0]
+        if len(tok):
+            out += ["", "Total tokens: " + "; ".join(f"{m} {int(t):,}" for m, t in tok.items()) + "."]
+    a = df[df["method"] == "agent"]
+    if a.empty:
+        return out
+    own = a[~a["x_handed_over"].astype(bool)]
+    out += ["", f"Agent: handed over to the scripted investigator in {a['x_handed_over'].mean():.0%} of "
+               f"cases; accuracy on the cases it finished itself "
+               f"{format(own['correct'].mean(), '.0%') if len(own) else 'n/a'} "
+               f"(n={len(own)}). Median {a['x_calls'].median():.0f} model calls, "
+               f"{a['x_refused'].mean():.1f} refused per case, median {a['x_tokens'].median():.0f} tokens."]
+    held = a["x_new_cause_share_held"].dropna()
+    if len(held):
+        out.append(f"Agent proposed a new cause in {len(held)} cases; {held.mean():.0%} of its predictions "
+                   "held. Not evidence: they are checked against the same window the model was shown.")
+    return out
+
+
+def run_even_suite(runs: int = 10, quick: bool = False, workers: int = 8,
+                   stepwise_agent: bool = False) -> tuple[pd.DataFrame, dict]:
+    """Known and unknown conditions on the even split. Returns rows and run notes.
+
+    Cases run on `workers` threads: almost all the time is spent waiting for the
+    model, and cases share nothing they write (each has its own Investigation and
+    ToolContext; the recorded-run and reply caches are keyed per file). Rows come
+    back in case order whatever the thread timing, and the random baseline is
+    seeded per case, so a rerun gives the same table.
+    """
     suite = Suite.build(plant="tep", split="even")
     known = list(suite.simulator.known)
     library = signature_library(suite)
@@ -406,33 +576,46 @@ def run_even_suite(runs: int = 10, quick: bool = False) -> tuple[pd.DataFrame, d
     provider = make_provider()
     llm_skip = "no model connected (set FAULTLAB_LLM, LLM_BASE_URL, LLM_API_KEY, LLM_MODEL)" \
         if provider.name == "offline" else None
-    rng = random.Random(0)
     candidates = suite.candidates
-    rows: list[dict] = []
-    for condition, faults in (("known", known), ("unknown", list(tep_dictionary.UNKNOWN_FAULTS))):
-        for truth in faults:
-            for run in suite.simulator.runs(truth, "test")[: 1 if quick else runs]:
-                observed = suite.simulator.load_case(truth, run)
-                fired = suite.monitor.detect(observed).fired
-                target = truth if condition == "known" else ABSTAIN
-                outs = [
-                    method_random(suite, observed, truth, candidates, rng),
-                    method_nearest_signature(suite, observed, truth, candidates, rng, library),
-                    method_faultlab(suite, observed, truth, candidates, rng, abstain_sigma=threshold),
-                ]
-                if llm_skip is None:
-                    outs.append(method_llm(suite, observed, truth, candidates, provider))
-                if xgb is not None:
-                    outs.append(Outcome("xgboost", truth, xgb(observed), [], 0))
-                for o in outs:
-                    rows.append({
-                        "condition": condition, "method": o.method, "truth": truth, "run": run,
-                        "alarm": fired, "predicted": o.predicted, "correct": o.predicted == target,
-                        "experiments": o.experiments,
-                        "truth_ruled_out": o.truth_ruled_out and condition == "known",
-                    })
-    notes = {"threshold": threshold, "candidates": candidates, "xgboost_skipped": xgb_skip,
-             "llm_skipped": llm_skip, "quick": quick}
+    cases = [(condition, truth, run)
+             for condition, faults in (("known", known), ("unknown", list(tep_dictionary.UNKNOWN_FAULTS)))
+             for truth in faults
+             for run in suite.simulator.runs(truth, "test")[: 1 if quick else runs]]
+
+    def one(case: tuple) -> list[dict]:
+        condition, truth, run = case
+        rng = random.Random(f"{truth}-{run}")       # per case: independent of thread order
+        observed = suite.simulator.load_case(truth, run)
+        fired = suite.monitor.detect(observed).fired
+        target = truth if condition == "known" else ABSTAIN
+        outs = [
+            method_random(suite, observed, truth, candidates, rng),
+            method_nearest_signature(suite, observed, truth, candidates, rng, library),
+            method_faultlab(suite, observed, truth, candidates, rng, abstain_sigma=threshold),
+        ]
+        if llm_skip is None:
+            outs.append(method_llm(suite, observed, truth, candidates, provider))
+            outs.append(method_agent(suite, observed, truth, candidates, provider, threshold))
+            if stepwise_agent:
+                outs.append(method_agent_stepwise(suite, observed, truth, candidates, provider, threshold))
+        if xgb is not None:
+            outs.append(Outcome("xgboost", truth, xgb(observed), [], 0))
+        return [{
+            "condition": condition, "method": o.method, "truth": truth, "run": run,
+            "alarm": fired, "predicted": o.predicted, "correct": o.predicted == target,
+            "experiments": o.experiments,
+            "truth_ruled_out": o.truth_ruled_out and condition == "known",
+            **{f"x_{k}": v for k, v in o.extra.items()},
+        } for o in outs]
+
+    load_tools()                                    # register tools once, before any thread
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
+        rows = [r for case_rows in pool.map(one, cases) for r in case_rows]
+    import os
+    notes = {"model": os.environ.get("LLM_MODEL") if llm_skip is None else None,
+             "threshold": threshold, "candidates": candidates, "xgboost_skipped": xgb_skip,
+             "llm_skipped": llm_skip, "quick": quick, "workers": workers, "stepwise_agent": stepwise_agent}
     return pd.DataFrame(rows), notes
 
 
@@ -448,8 +631,14 @@ def summarise_even(df: pd.DataFrame, notes: dict) -> str:
            "after (1 h), each run cut at its own dynamic-PCA alarm.",
            f"- Abstain threshold {notes['threshold']:.2f} sigma, calibrated on training runs of "
            "known faults only.",
-           "- Accuracy by run, 95% bootstrap interval, n = cases per cell."
-           + ("  QUICK RUN: one testing run per fault." if notes["quick"] else ""), "",
+           "- Accuracy = correct cases / cases (known: names the true fault; unknown: says "
+           "nothing known fits; no answer is wrong). 95% bootstrap interval over cases, "
+           "n = cases per cell."
+           + ("  QUICK RUN: one testing run per fault." if notes["quick"] else ""),
+           *([f"- Model rows: {notes['model']}, temperature 0. llm-alone: one call. agent: plan-then-test, "
+              "at most 3 calls (the model proposes five known faults, code tests the top three and decides)"
+              + (f"; agent (stepwise): {AGENT_CALLS} tool calls" if notes.get("stepwise_agent") else "")
+              + "."] if notes.get("model") else []), "",
            "| method | known: names the fault | unknown: nothing known fits |",
            "|---|---|---|"]
     for method in df["method"].unique():
@@ -461,7 +650,9 @@ def summarise_even(df: pd.DataFrame, notes: dict) -> str:
         out.append(f"| {method} | {cells[0]} | {cells[1]} |")
     for m in ("llm", "xgboost"):
         if notes.get(f"{m}_skipped"):
-            out += ["", f"{'llm-alone' if m == 'llm' else m} row skipped: {notes[f'{m}_skipped']}."]
+            label = "llm-alone and agent rows" if m == "llm" else "xgboost row"
+            out += ["", f"{label} skipped: {notes[f'{m}_skipped']}."]
+    out += agent_notes(df)
     fl = df[df["method"] == "faultlab"]
     k = fl[fl["condition"] == "known"]
     out += ["", f"Alarm fired in {fl['alarm'].mean():.0%} of cases. Physics checks ruled out the "
@@ -707,6 +898,10 @@ def main() -> int:
                     help="tep: the top-3 agent (model from .env) vs scripted; costs model calls")
     ap.add_argument("--agent-runs", type=int, default=3, help="with --agent: testing runs per fault")
     ap.add_argument("--second-round", action="store_true", help="with --agent: SECOND_ROUND on")
+    ap.add_argument("--workers", type=int, default=8,
+                    help="tep even split: cases run in parallel (the model calls dominate)")
+    ap.add_argument("--stepwise-agent", action="store_true",
+                    help="tep even split: also score the step-by-step agent (expensive: ~40k tokens a case)")
     args = ap.parse_args()
 
     if args.agent:
@@ -718,7 +913,8 @@ def main() -> int:
         out.write_text(text, encoding="utf-8")
         print(f"table -> {out.relative_to(RESULTS.parent)}")
     elif args.plant == "tep" and args.split == "even":
-        df, notes = run_even_suite(runs=args.runs, quick=args.quick)
+        df, notes = run_even_suite(runs=args.runs, quick=args.quick, workers=args.workers,
+                                   stepwise_agent=args.stepwise_agent)
         text = summarise_even(df, notes)
         print(text)
         if not args.quick:
