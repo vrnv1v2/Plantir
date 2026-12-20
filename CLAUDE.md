@@ -47,8 +47,12 @@ python src/scripts/check_monitor.py --plant tep   # static vs dynamic alarm; rew
 python src/scripts/train_xgb.py                   # optional xgboost baseline -> src/models/xgb_even.json
 python src/scripts/check_llm.py                   # is a model connected? never prints .env
 python src/scripts/check_demos.py                 # picks the web demo runs -> src/results/demo_check.md, demo_cache/
-python src/scripts/preflight_demo.py --record     # the 3 web demos live, twice each; re-records demo_cache/
-python src/scripts/investigate.py --plant tep --fault idv4 --run 1 --mode agent
+python src/scripts/preflight_demo.py --record     # the 3 web demos live, twice each (Agent mode); re-records demo_cache/
+python src/scripts/preflight_demo.py --mode stepwise   # same, the step-by-step agent -> results/preflight_stepwise.md
+python src/scripts/investigate.py --plant tep --fault idv4 --run 1 --mode agent      # plan-then-test
+python src/scripts/investigate.py --plant tep --fault idv4 --run 1 --mode stepwise   # tool by tool
+python src/evals/run.py --agent                  # top-3 agent vs scripted, 3 runs/fault -> results/top3_agent.md
+python src/evals/run.py --agent --second-round   # ... with SECOND_ROUND on
 python src/scripts/fetch_tep.py --raw-dir D:/faultlab-data/raw   # rebuild data/tep
 python src/app/web/server.py                  # the browser interface, http://127.0.0.1:8600
 streamlit run src/app/operator.py             # the Streamlit operator screen
@@ -90,7 +94,8 @@ never a simulation, and every output must say so.
 | the browser interface | `src/app/web/server.py`, `src/app/web/index.html` |
 | the Streamlit operator screen | `src/app/operator.py` |
 | agent instructions and its exact tool list (`AGENT_PROMPT`, `AGENT_TOOLS`) | `src/faultlab/agents.py` |
-| the loop; the model-driven one is `investigate_with_agent` (14 calls, hand-over) | `src/faultlab/orchestrator.py` |
+| the loops: `investigate_plan_then_test` (Agent mode: 5 hypotheses, code ranks by `PLAN_WEIGHTS`, tests `TOP_K`=3, `SECOND_ROUND` off, at most 3 model calls), `investigate_with_agent` (`--mode stepwise`, 14 calls), hand-over | `src/faultlab/orchestrator.py` |
+| the plan-then-test prompts (`PLAN_GENERATE`, `PLAN_NEW_CAUSE`, `PLAN_REPORT`) | `src/faultlab/agents.py` |
 | "no known mechanism fits", the agent's new cause and its predictions | `src/faultlab/tools/unknown.py` |
 | the classifier's first ranking for the agent | `src/faultlab/tools/classify.py` |
 | `.env` loading, the reply cache (`FAULTLAB_LLM_CACHE`) | `src/faultlab/llm/provider.py` |

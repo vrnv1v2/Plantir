@@ -130,7 +130,7 @@ src/                  all source code; run commands from the top of the reposito
     tools/              registry (single enforcement point) + the tools
     llm/provider.py     offline | OpenAI-compatible | mock
     agents.py           instructions and tool access
-    orchestrator.py     scripted loop and agent loop
+    orchestrator.py     scripted loop, plan-then-test agent, step-by-step agent
     report.py           the write-up
   evals/run.py          the evaluation (--plant local|tep)
   scripts/investigate.py the CLI (--plant local|tep)
@@ -175,7 +175,41 @@ python src/scripts/investigate.py --plant tep --fault idv4 --run 1 --mode agent
 `.env` is read by `src/faultlab/llm/provider.py`, and values already set in the
 shell take precedence.
 
-**The agent loop** (`orchestrator.investigate_with_agent`): the model chooses
+**The agent: plan, then test** (`orchestrator.investigate_plan_then_test`,
+`--mode agent`, the web page's Agent mode). At most three model calls; code ranks,
+tests and decides.
+
+1. Code reads the alarm (top readings with their alarm-moment size, window mean
+   and spread), runs the physics checks, the xgboost classifier and a literature
+   search (hidden-fault numbers masked).
+2. **Model call 1** proposes five known faults, each with a reason tied to gauges
+   and a quote from a retrieved passage. Code drops unknown ids and repeats and
+   makes up the five from the classifier's ranking ("added by code").
+3. Code proposes all five (`propose_hypothesis`: a model quote that does not
+   verify falls back to the best retrieved passage, and the record says so),
+   screens them with the physics checks, and ranks them by `PLAN_WEIGHTS`:
+   0.40 model rank + 0.30 classifier probability + 0.15 literature prior + 0.15
+   share of the alarm's top readings on the fault's watch list, each scaled to
+   0-1. A fault ruled out by physics goes last and is never tested.
+4. Code tests the top `TOP_K = 3` testable faults with `run_experiment` (the
+   next rank fills a gap). With `SECOND_ROUND` on, if all three fail, the other
+   two are tested before deciding.
+5. Code decides: the best tested fault within the cutoff is concluded;
+   otherwise "no known mechanism fits".
+6. **Model call 2**, only then: a new cause with 3-5 predictions (up, down or
+   varies); code runs `test_predictions`.
+7. **Model call 3** writes the operator report from the tool results; code calls
+   `recommend_actions`.
+
+A model error or unusable reply before the verdict hands the case to the
+scripted investigator; after it, the verdict stands and the model's remaining
+steps are skipped. Either way the report says so.
+`python src/evals/run.py --agent` compares it with the scripted investigator on
+3 testing runs per fault (`--second-round` for SECOND_ROUND on), written to
+`src/results/top3_agent*.md`.
+
+**The step-by-step agent** (`orchestrator.investigate_with_agent`,
+`--mode stepwise`): the model chooses
 the next tool and gives a one-sentence reason; code runs every tool and makes
 every numerical decision.
 
@@ -195,8 +229,9 @@ every numerical decision.
   the model may propose a new cause with 3-5 predictions (reading, up or
   down). `test_predictions` checks each against the evidence window: a
   prediction holds if the window mean moved that way by more than 2 sigma.
-- **Limits.** The loop allows at most 14 tool calls, temperature 0 and 600
-  tokens per call, and counts the tokens per case.
+- **Limits.** The loop allows at most 14 tool calls (the last is kept for
+  `recommend_actions`), temperature 0 and 2000 tokens per call, and counts the
+  tokens per case.
 
 If the model errors, times out, returns something that is not one tool call,
 or runs out of calls, the scripted investigator finishes the case from where it
