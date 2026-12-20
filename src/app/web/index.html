@@ -116,9 +116,10 @@ select.ghost{font-size:18px}
 .sci g{transform-box:fill-box;transition:transform .4s cubic-bezier(.3,1.5,.5,1)}
 .sci .lgL,.sci .lgR,.sci .lgF,.sci .lgB,.sci .amL,.sci .amR,.sci .amF,.sci .amB{transform-origin:50% 6%}
 .sci .hd{transform-origin:50% 90%}
-.run .lgF,.run .amB{animation:swing .4s ease-in-out infinite alternate}
-.run .lgB,.run .amF{animation:swing .4s ease-in-out infinite alternate-reverse}
-.run .who{animation:bob .2s ease-in-out infinite alternate}
+/* "running", not "run": .run is the case-picker button, and its padding and background used to box the runners in */
+.running .lgF,.running .amB{animation:swing .4s ease-in-out infinite alternate}
+.running .lgB,.running .amF{animation:swing .4s ease-in-out infinite alternate-reverse}
+.running .who{animation:bob .2s ease-in-out infinite alternate}
 @keyframes swing{from{transform:rotate(34deg)}to{transform:rotate(-34deg)}}
 @keyframes bob{to{transform:translateY(-4px)}}
 .idle-p .who{animation:breathe 2.4s ease-in-out infinite}
@@ -146,6 +147,8 @@ select.ghost{font-size:18px}
   border:2px solid #14181d;border-radius:14px;padding:4px 11px;font:700 17px/1.3 var(--body);text-align:center;animation:pop .4s cubic-bezier(.3,1.6,.5,1) both;z-index:5}
 .bub::after{content:"";position:absolute;top:100%;left:50%;margin-left:-6px;border:6px solid transparent;border-top-color:#14181d}
 @keyframes pop{from{opacity:0;transform:translateX(-50%) scale(.6)}}
+/* a shuttling runner's bubble stays put over the middle of its track: riding along, it was cut off at the scene's edges */
+.track>.bub{bottom:auto;top:4px;max-width:calc(100% + 40px)}
 .lamp{position:absolute;bottom:10px;width:14px;height:86px;background:#5b6672;border-radius:4px 4px 0 0}
 .lamp::before{content:"";position:absolute;top:-30px;left:-13px;width:40px;height:34px;border-radius:20px 20px 6px 6px;background:#9aa6b1;border:3px solid #14181d}
 .lamp.on::before{background:var(--red);animation:blink .5s steps(1) infinite}
@@ -161,7 +164,7 @@ select.ghost{font-size:18px}
 .board p{margin:0}
 .hall{position:relative;height:150px}
 .track{position:absolute;left:12px;right:12px;bottom:0;top:0}
-.desk{position:relative;height:178px;border-radius:14px 14px 0 0;background:var(--wall);overflow:hidden}
+.desk{position:relative;height:192px;border-radius:14px 14px 0 0;background:var(--wall);overflow:hidden}
 .tbl{position:absolute;left:6%;right:6%;bottom:0;height:38px;background:var(--wood);border-radius:10px 10px 0 0;z-index:3}
 .tbl::before{content:"";position:absolute;left:0;right:0;top:0;height:6px;background:#e2a86d;border-radius:10px 10px 0 0}
 .lap{position:absolute;left:50%;bottom:36px;width:96px;height:58px;margin-left:-48px;z-index:4}
@@ -207,10 +210,9 @@ select.ghost{font-size:18px}
 .hyp.drop .nm{text-decoration:line-through}
 
 /* sandboxes */
-.boxes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}
-@media(max-width:1120px){.boxes{grid-template-columns:minmax(0,1fr)}}
+.boxes{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:14px;align-items:start}
 .box{display:flex;flex-direction:column}
-.term{background:var(--term);color:var(--tink);border-radius:0 0 14px 14px;overflow:hidden;font:17px/1.55 var(--mono);flex:1}
+.term{background:var(--term);color:var(--tink);border-radius:0 0 14px 14px;overflow:hidden;font:15px/1.5 var(--mono);flex:1}
 .term .tb{display:flex;align-items:center;gap:8px;padding:8px 12px;background:var(--tbar);color:var(--tmute)}
 .term .tb span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--tink)}
 .term .tb b{margin-left:auto;font-weight:400;white-space:nowrap}
@@ -254,7 +256,6 @@ select.ghost{font-size:18px}
 .pulse,.ring{position:fixed;left:0;top:0;width:20px;height:20px;margin:-10px 0 0 -10px;border-radius:50%;pointer-events:none;z-index:60}
 .pulse{background:var(--red);box-shadow:0 0 0 7px rgba(232,37,26,.25)}
 .ring{border:3px solid var(--red)}
-#follow{position:fixed;right:16px;bottom:16px;z-index:70;min-height:48px;padding:0 18px;border-radius:99px;border:0;background:var(--sun);color:#14181d;font-weight:700;cursor:pointer;box-shadow:0 4px 14px rgba(0,0,0,.25)}
 footer{color:var(--mute);font-size:17px}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;transition-delay:0s!important}}
 </style>
@@ -280,7 +281,36 @@ footer{color:var(--mute);font-size:17px}
 .step .mt .og{color:var(--red);font-weight:700}
 .step details summary{cursor:pointer;font-size:14px;color:var(--sky)}
 .step details pre{white-space:pre-wrap;word-break:break-word;max-height:240px;overflow:auto;font:13px var(--mono);background:var(--soft);padding:8px;border-radius:8px}
-.think{display:flex;gap:10px;align-items:center;font-weight:700;color:var(--mute)}
+.thinking{display:flex;gap:10px;align-items:center;font-weight:700;color:var(--mute)}
+
+/* the stages on the left, the agent's own log pinned on the right: the log never makes the page scroll */
+.flowband .wrap{max-width:1700px}
+.flowgrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(320px,420px);gap:20px;align-items:start}
+.agent{position:sticky;top:12px;max-height:calc(100vh - 24px);display:flex;flex-direction:column;background:var(--card);color:var(--ink);
+  border-radius:20px;padding:16px 16px 12px;border:4px solid transparent;transition:border-color .5s}
+.agent.on{border-color:var(--sun)}
+.agent .pill{font-size:15px;padding:1px 10px}
+.agent.on #tab-log .pill{background:var(--sun);color:#14181d}
+.agent.done{border-color:transparent}
+.agent.done #tab-log .pill{background:var(--ok);color:#fff}
+.agent .tool{font-size:16px;margin:0}
+/* two tabs: the agent's tool calls, and the sources and hypotheses it gathered */
+.tabs{display:flex;gap:6px;border-bottom:2px solid var(--line);margin:-4px -4px 0}
+.tabs [role=tab]{flex:1 1 0;min-height:44px;padding:6px 8px;border:0;border-bottom:4px solid transparent;margin-bottom:-2px;background:transparent;
+  font:600 17px/1.2 var(--disp);cursor:pointer;display:flex;align-items:center;justify-content:center;gap:8px;color:var(--mute)}
+.tabs [role=tab][aria-selected=true]{color:var(--ink);border-bottom-color:var(--ink)}
+.tabs .cnt{min-width:24px;padding:0 7px;border-radius:99px;background:var(--sun);color:#14181d;font:700 15px/24px var(--body)}
+.tabs .cnt.new{animation:pop .5s cubic-bezier(.3,1.6,.5,1)}
+.pane{flex:1;min-height:0;display:flex;flex-direction:column;padding-top:10px}
+.pane[hidden]{display:none}
+.log{flex:1;overflow:auto;display:flex;flex-direction:column;gap:8px;margin-top:10px;padding-right:4px}
+.log>.idle{margin:0;font-size:17px}
+#pane-hyp{overflow:auto}
+#s1{padding:0;border:0;border-radius:0}
+#s1 .sh{flex-wrap:nowrap}
+#s1 .shelf{width:84px;height:auto;left:2%}
+#s1 .track{left:96px;right:12px}
+@media(max-width:1100px){.flowgrid{grid-template-columns:minmax(0,1fr)}.agent{position:static;max-height:80vh}}
 .checks{list-style:none;padding:0;margin:8px 0 0}
 .checks li{padding:4px 0;border-bottom:1px solid var(--line);font-size:16px}
 .checks b.ok{color:var(--ok)} .checks b.bad{color:var(--red)} .checks b.na{color:var(--mute)}
@@ -339,45 +369,59 @@ footer{color:var(--mute);font-size:17px}
   <div class="wrap">
     <div class="flowhead">
       <h2>Investigation</h2>
-      <p id="flowsub">Starts on its own when the alarm fires. The page follows along as it runs.</p>
+      <p id="flowsub">Starts on its own when the alarm fires.</p>
     </div>
+    <div class="flowgrid">
+    <div class="flowmain">
     <article class="stage" id="s0">
       <div class="sh"><div><h3>Monitor and physics</h3><p class="tool">dynamic PCA on all 52 readings, then <code>run_physics_checks</code></p></div><span class="pill">watching</span></div>
       <div class="scene" id="mscene"></div>
       <div class="body"></div>
     </article>
-    <div class="wire"></div>
-    <article class="stage" id="s1">
-      <div class="sh"><div><h3>Agent: sources and hypotheses</h3><p class="tool">the model picks each tool and says why; code runs it</p></div><span class="pill">waiting</span></div>
-      <p class="idle">When the alarm fires, the agent reads the alarm, searches the reading list and proposes known faults, each with a verified quote.</p>
-      <div class="scene"></div>
-      <div class="body"></div>
-    </article>
-    <div class="wire"></div>
+    <div class="wire" data-to="2"></div>
     <article class="stage" id="s2">
       <div class="sh"><div><h3>Sandboxes</h3><p class="tool"><code>run_experiment</code>, once per hypothesis the agent tests</p></div><span class="pill">waiting</span></div>
       <p class="idle">Each test compares this case's evidence window with recorded training runs of that fault. A comparison, not a new simulation.</p>
       <div class="scene"></div>
       <div class="body"></div>
     </article>
-    <div class="wire"></div>
+    <div class="wire" data-to="3"></div>
     <article class="stage" id="s3">
       <div class="sh"><div><h3>Consolidate</h3><p class="tool">fit in σ against the calibrated cutoff, then <code>conclude</code> or <code>declare_unknown</code></p></div><span class="pill">waiting</span></div>
       <p class="idle">Code decides: a fault is named only if it was tested and fits within the cutoff. Otherwise: no known mechanism fits.</p>
       <div class="scene"></div>
       <div class="body"></div>
     </article>
-    <div class="wire"></div>
+    <div class="wire" data-to="4"></div>
     <article class="stage" id="s4">
       <div class="sh"><div><h3>Report</h3><p class="tool"><code>recommend_actions</code>, then classifier vs FaultLab</p></div><span class="pill">waiting</span></div>
       <p class="idle">The verdict, why, what to do, and how it compares with a classifier that always names a known fault.</p>
       <div class="scene"></div>
       <div class="body"></div>
     </article>
+    </div>
+    <aside class="agent" id="agent" aria-label="The agent">
+      <div class="tabs" role="tablist">
+        <button role="tab" id="tab-log" aria-controls="pane-log" aria-selected="true">Agent <span class="pill">waiting</span></button>
+        <button role="tab" id="tab-hyp" aria-controls="pane-hyp" aria-selected="false">Sources and hypotheses <span class="cnt" hidden></span></button>
+      </div>
+      <div class="pane" id="pane-log" role="tabpanel" aria-labelledby="tab-log">
+        <p class="tool">Each tool call: what the model asked for, why, and what code returned.</p>
+        <div class="log" id="log" role="log"></div>
+      </div>
+      <div class="pane" id="pane-hyp" role="tabpanel" aria-labelledby="tab-hyp" hidden>
+        <article class="stage" id="s1">
+          <div class="sh"><p class="tool"><code>search_literature</code>, <code>propose_hypothesis</code></p><span class="pill">waiting</span></div>
+          <p class="idle">When the alarm fires, the agent searches the reading list and proposes known faults, each with a verified quote.</p>
+          <div class="scene"></div>
+          <div class="body"></div>
+        </article>
+      </div>
+    </aside>
+    </div>
   </div>
 </section>
 <footer class="band foot"><div class="wrap">Nothing here touches a plant: an action that changes the plant waits for an operator's approval, one action at a time. <a href="/classic">The detailed screen</a> shows the full record: trends, every check, the audit log.</div></footer>
-<button id="follow" hidden>Follow the investigation</button>
 
 <div hidden><span class="ink" id="c-ink"></span><span class="mut" id="c-mut"></span><span class="red" id="c-red"></span><span class="soft" id="c-soft"></span></div>
 
@@ -390,11 +434,27 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const runsEl = $('#runs'), tl = $('#tl'), hd = $('#hd'), veil = $('#veil'), al = $('#al'), cv = $('#trend'), cx = cv.getContext('2d');
 const stages = [0, 1, 2, 3, 4].map(k => $('#s' + k)), wires = [...document.querySelectorAll('.wire')];
+const logEl = $('#log'), agentEl = $('#agent');
 
 let OPT = null, DEMOS = [], cur = 0, PRE = null;
 let t = 0, playing = false, fired = false, busy = false, gen = 0, last = 0, drawnT = -1, detectT = 9;
-let following = true, scrollTarget = null, lastSeen = null;
+let following = true, scrollTarget = null, lastSeen = null, logStick = true;
 let JOB = null, queue = [], polled = 0, finished = false;
+const logPill = $('#tab-log .pill'), hypPane = $('#pane-hyp'), hypCount = $('#tab-hyp .cnt');
+
+/* the right panel's tabs; switching never moves the page */
+function showTab(id) {
+  document.querySelectorAll('.tabs [role=tab]').forEach(b => {
+    const on = b.id === id; b.setAttribute('aria-selected', on); b.tabIndex = on ? 0 : -1;
+    $('#' + b.getAttribute('aria-controls')).hidden = !on;
+  });
+  if (id === 'tab-log') logFollow();
+}
+$('.tabs').addEventListener('click', e => { const b = e.target.closest('[role=tab]'); if (b) showTab(b.id); });
+$('.tabs').addEventListener('keydown', e => {
+  if (!['ArrowLeft', 'ArrowRight'].includes(e.key)) return;
+  const other = e.target.id === 'tab-log' ? 'tab-hyp' : 'tab-log'; showTab(other); $('#' + other).focus();
+});
 
 const speed = () => +$('#speed').value * (reduce ? 8 : 1);
 const sleep = ms => new Promise(r => setTimeout(r, ms / speed()));
@@ -454,20 +514,32 @@ function actor(parent, v, leftCss, p = 'idle-p', svg = front(v)) {
   parent.appendChild(a); return a;
 }
 function pose(a, p, v) { if (!a) return; a.innerHTML = front(v) + (a.querySelector('.bub')?.outerHTML || ''); a.className = 'actor ' + p; }
-function say(a, text) { if (!a) return; a.querySelector('.bub')?.remove(); const b = document.createElement('div'); b.className = 'bub'; b.textContent = text; a.appendChild(b); }
+function say(a, text) {
+  if (!a) return;
+  a.querySelector('.bub')?.remove(); a.parentElement?.querySelector(':scope > .bub')?.remove();
+  const b = document.createElement('div'); b.className = 'bub'; b.textContent = text;
+  (a.classList.contains('shuttle') ? a.parentElement : a).appendChild(b);
+}
 async function runIn(parent, v, leftCss, p, g, carry) {
-  const a = actor(parent, v, leftCss, 'run', side(v, carry));
+  const a = actor(parent, v, leftCss, 'running', side(v, carry));
   const dx = a.offsetLeft + 80, dur = Math.max(500, dx * 3.2) / speed();
   if (!reduce) { a.animate([{ transform: `translateX(${-dx}px)` }, { transform: 'translateX(0)' }], { duration: dur, easing: 'cubic-bezier(.3,.6,.4,1)', fill: 'backwards' }); await new Promise(r => setTimeout(r, dur)); }
   if (g === gen) pose(a, p, v);
   return a;
 }
+/* The run length follows the track's width, re-measured when the track resizes or the speed changes:
+   measured once, a narrow track gave a runner that jittered on the spot. */
+function sizeShuttle(a) {
+  const w = Math.max(40, a.parentElement.clientWidth - 72);
+  a.style.setProperty('--w', w + 'px'); a.style.setProperty('--dur', Math.max(1.6, w / 110 / speed()).toFixed(2) + 's');
+}
+const shuttleRO = new ResizeObserver(es => es.forEach(e => e.target.querySelectorAll(':scope > .shuttle').forEach(sizeShuttle)));
 function shuttle(track, v, carry) {
-  const a = actor(track, v, '36px', 'run shuttle', side(v, carry));
-  const w = Math.max(40, track.clientWidth - 72);
-  a.style.setProperty('--w', w + 'px'); a.style.setProperty('--dur', (w / 110 / speed()).toFixed(2) + 's');
+  const a = actor(track, v, '36px', 'running shuttle', side(v, carry));
+  sizeShuttle(a); shuttleRO.observe(track);
   return a;
 }
+$('#speed').addEventListener('change', () => document.querySelectorAll('.shuttle').forEach(sizeShuttle));
 function glyphs(desk, g) {
   const G = ['{ }', '01', 'σ', '( )', 'Δ', '√', '=', '>>'];
   const tick = () => {
@@ -495,19 +567,55 @@ function monitorScene() {
   say(monActor, 'All readings normal');
 }
 
-/* ---------- following the investigation down the page ---------- */
-function aim(y) { if (!following) return; scrollTarget = Math.max(0, Math.min(y, document.documentElement.scrollHeight - innerHeight)); }
+/* ---------- following the investigation down the page ----------
+   The page glides down when something new appears below the fold, and only down: it never pulls the
+   reader back up. Any scroll of the reader's own (wheel, keys, touch, scrollbar) cancels the glide at
+   once, so the page never fights them; it follows again once the newest step is back in view. */
+function aim(y) {
+  if (!following) return;
+  y = Math.max(0, Math.min(y, document.documentElement.scrollHeight - innerHeight));
+  if (y > scrollY + 1) scrollTarget = y;
+}
 function toStage(k) { aim(stages[k].getBoundingClientRect().top + scrollY - 16); }
 function follow(el) {
+  if (logEl.contains(el)) { logFollow(); return; }
+  if (hypPane.contains(el)) return;   // the hypotheses tab is read at the reader's pace: it never moves the page or itself
   lastSeen = el; if (!following) return;
   const r = el.getBoundingClientRect();
   if (r.bottom > innerHeight - 30) aim(scrollY + Math.min(r.bottom - innerHeight + 70, r.top - 90));
 }
-function stopFollow() { if (!busy || !following) return; following = false; scrollTarget = null; $('#follow').hidden = false; }
-addEventListener('wheel', stopFollow, { passive: true });
-addEventListener('touchmove', stopFollow, { passive: true });
-addEventListener('keydown', e => { if (e.target === document.body && ['PageUp', 'PageDown', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(e.key)) stopFollow(); });
-$('#follow').addEventListener('click', () => { following = true; $('#follow').hidden = true; if (lastSeen) { const r = lastSeen.getBoundingClientRect(); aim(scrollY + r.bottom - innerHeight + 70); } });
+/* The reader always wins. Any input of theirs stops the glide at once, before the browser scrolls, since
+   writing the scroll position mid-gesture cancels their own smooth scroll. Scrolling up stops the follow;
+   it resumes only when they scroll *down* to the newest step (a small nudge up still has it in view,
+   and resuming on that pulled them straight back). Page scrolls with no input behind them (a sandbox
+   folding, the browser re-anchoring) are not the reader and change nothing. */
+let lastY = scrollY, inputAt = -1e9;
+function reader(up) {
+  inputAt = performance.now(); scrollTarget = null;
+  if (up) following = false;
+}
+const logCanScroll = up => up ? logEl.scrollTop > 0 : logEl.scrollHeight - logEl.scrollTop - logEl.clientHeight > 1;
+addEventListener('wheel', e => {
+  if (logEl.contains(e.target) && logCanScroll(e.deltaY < 0)) return;   // scrolling the agent's log, not the page
+  reader(e.deltaY < 0);
+}, { passive: true });
+addEventListener('touchmove', () => reader(false), { passive: true });   // direction comes from the scroll event
+addEventListener('keydown', e => {
+  if (e.target.closest?.('input,select,textarea,[role=slider]')) return;
+  if (['PageUp', 'ArrowUp', 'Home'].includes(e.key)) reader(true); else if (['PageDown', 'ArrowDown', 'End'].includes(e.key)) reader(false);
+});
+addEventListener('pointerdown', e => { if (e.target === document.documentElement) reader(false); });   // the page's scrollbar
+addEventListener('pointermove', e => { if (e.buttons && e.target === document.documentElement) inputAt = performance.now(); });
+addEventListener('scroll', () => {
+  const dy = scrollY - lastY; lastY = scrollY;
+  if (performance.now() - inputAt > 400) return;
+  if (dy < -1) { following = false; scrollTarget = null; }
+  else if (dy > 1 && !following && busy && (!lastSeen || lastSeen.getBoundingClientRect().bottom <= innerHeight + 60)) following = true;
+}, { passive: true });
+
+/* the agent's log keeps to its newest entry while the reader is at its bottom, and stays put once they scroll up in it */
+logEl.addEventListener('scroll', () => { logStick = logEl.scrollHeight - logEl.scrollTop - logEl.clientHeight < 48; }, { passive: true });
+function logFollow() { if (logStick) logEl.scrollTop = logEl.scrollHeight; }
 
 $('#track').innerHTML = `<span class="g" style="flex:${ONSET}"></span><span class="r" style="flex:${H - ONSET}"></span>`;
 $('#onlbl').style.left = (ONSET / H * 100) + '%';
@@ -538,8 +646,12 @@ function loop(now) {
     ui();
   }
   if (scrollTarget !== null && following) {
+    // re-clamped every frame: the page can shrink under a target (a sandbox folds), and a target past
+    // the bottom was never reached, so the glide pinned the page to the bottom for good
+    scrollTarget = Math.min(scrollTarget, document.documentElement.scrollHeight - innerHeight);
     const y = scrollY, d = scrollTarget - y;
-    if (Math.abs(d) < 1.5 || reduce) { scrollTo(0, scrollTarget); scrollTarget = null; } else scrollTo(0, y + d * Math.min(.5, dt * 5));
+    if (d <= 1.5 || reduce) { if (d > 0) scrollTo(0, scrollTarget); scrollTarget = null; }
+    else scrollTo(0, y + d * Math.min(.5, dt * 5));
   }
   requestAnimationFrame(loop);
 }
@@ -587,8 +699,11 @@ async function select(i) {
 }
 
 function reset() {
-  gen++; fired = false; busy = false; following = true; scrollTarget = null; $('#follow').hidden = true;
+  gen++; fired = false; busy = false; following = true; scrollTarget = null; lastSeen = null;
   JOB = null; queue = []; polled = 0; finished = false;
+  logEl.innerHTML = '<p class="idle">The model\'s tool calls appear here when the alarm fires.</p>'; logStick = true;
+  agentEl.classList.remove('on', 'done'); logPill.textContent = 'waiting';
+  hypCount.hidden = true; hypCount.textContent = ''; hypPane.scrollTop = 0;
   al.classList.remove('on');
   $('#badge').hidden = true;
   stages.forEach((s, k) => {
@@ -597,7 +712,7 @@ function reset() {
   });
   wires.forEach(w => w.classList.remove('on'));
   monitorScene();
-  $('#flowsub').textContent = 'Starts on its own when the alarm fires. The page follows along as it runs.';
+  $('#flowsub').textContent = 'Starts on its own when the alarm fires.';
 }
 
 let dragging = false;
@@ -657,9 +772,9 @@ function add(parent, html, cls, tag = 'div') { const el = document.createElement
 function on(k) {
   const s = stages[k];
   if (s.classList.contains('on')) return false;
-  if (k) wires[k - 1].classList.add('on');
+  document.querySelector(`.wire[data-to="${k}"]`)?.classList.add('on');
   s.classList.add('on'); s.querySelector('.pill').innerHTML = '<span class="spin"></span>running';
-  toStage(k);
+  if (k !== 1) toStage(k);   // stage 1 lives in the right panel's tab, not down the page
   return true;
 }
 function done(k) { if (!stages[k].classList.contains('on')) return; stages[k].classList.add('done'); stages[k].querySelector('.pill').textContent = 'done ✓'; }
@@ -714,7 +829,7 @@ async function fire() {
   fired = true; busy = true; following = true; al.classList.add('on');
   const g = gen;
   status(`Alarm at ${fmt(detectT)}: the dynamic PCA monitor left its normal limits. Investigating.`, 'alarm');
-  $('#flowsub').textContent = `Alarm at ${fmt(detectT)}. Scroll anytime; the button at the bottom picks the story back up.`;
+  $('#flowsub').textContent = `Alarm at ${fmt(detectT)}. The page moves down as stages open; scroll anytime, and it picks up again at the newest step.`;
   const res = await fetch('/api/run', { method: 'POST', body: JSON.stringify({ demo: DEMOS[cur].id, mode: engine() }) });
   const data = await res.json();
   if (g !== gen) return;
@@ -768,13 +883,13 @@ async function monitorStage(g) {
 }
 
 /* ---------- the event stream, stage by stage ---------- */
-const S = { runner: null, hy: null, hyps: {}, wb: null, steps: null, docs: null, think: null, boxes: null, fetcher: null,
-            fits: {}, ruled: {}, crew: 0, chalk: null, prof: null, cutoff: null, verdictShown: false };
+const S = { runner: null, hy: null, hyps: {}, steps: null, docs: null, think: null, boxes: null, fetcher: null,
+            fits: {}, ruled: {}, crew: 0, chalk: null, prof: null, cutoff: null, verdictShown: false, sandboxes: [] };
 const SANDBOX_CREW = [CREW.cy, CREW.dee, CREW.eli, CREW.ada, CREW.ben];
 
 async function consume(g) {
-  Object.assign(S, { runner: null, hy: null, hyps: {}, wb: null, steps: null, docs: null, think: null, boxes: null,
-                     fetcher: null, fits: {}, ruled: {}, crew: 0, chalk: null, prof: null, cutoff: null, verdictShown: false });
+  Object.assign(S, { runner: null, hy: null, hyps: {}, steps: null, docs: null, think: null, boxes: null,
+                     fetcher: null, fits: {}, ruled: {}, crew: 0, chalk: null, prof: null, cutoff: null, verdictShown: false, sandboxes: [] });
   while (g === gen) {
     if (!queue.length) {
       if (finished) break;
@@ -784,22 +899,27 @@ async function consume(g) {
     try { await handle(ev, g); } catch (e) { console.error(e); }
   }
   if (g !== gen) return;
+  await Promise.all(S.sandboxes);
+  if (g !== gen) return;
   await report(g);
 }
 
+function agentOn() {
+  S.steps = logEl;
+  if (agentEl.classList.contains('on')) return;
+  logEl.innerHTML = '';
+  agentEl.classList.add('on'); logPill.innerHTML = '<span class="spin"></span>running';
+}
 function agentStage() {
+  agentOn();
   if (on(1)) {
     const sc1 = sceneOf(1);
-    sc1.insertAdjacentHTML('beforeend', SHELF + '<div class="board" id="wb"></div><div class="track" style="left:150px;right:250px"></div>');
+    sc1.insertAdjacentHTML('beforeend', SHELF + '<div class="track"></div>');
     S.runner = shuttle(sc1.querySelector('.track'), CREW.ben, '#ffc93c');
     say(S.runner, engine() === 'agent' ? 'Thinking…' : 'Following the procedure');
-    S.wb = $('#wb');
-    const cols1 = add(bodyOf(1), '<div class="col"></div><div class="col"></div>', 'cols');
-    const [L1, R1] = cols1.children;
-    S.steps = add(L1, '', 'steps');
-    add(R1, 'Hypotheses (known faults, each with a verified quote)', '', 'h4');
-    S.hy = add(R1, '', 'hyps');
-    S.docs = add(R1, '', 'docs');
+    add(bodyOf(1), 'Hypotheses (known faults, each with a verified quote)', '', 'h4');
+    S.hy = add(bodyOf(1), '', 'hyps');
+    S.docs = add(bodyOf(1), '', 'docs');
   }
 }
 
@@ -830,7 +950,7 @@ async function handle(ev, g) {
   if (ev.kind === 'thinking') {
     agentStage();
     S.think?.remove();
-    S.think = add(S.steps, `<div class="think"><span class="spin"></span>${esc(ev.title)}…</div>`, 'step');
+    S.think = add(S.steps, `<div class="thinking"><span class="spin"></span>${esc(ev.title)}…</div>`, 'step');
     say(S.runner, `Thinking (call ${ev.call} of ${ev.of})…`);
     return;
   }
@@ -840,6 +960,10 @@ async function handle(ev, g) {
 
   switch (ev.tool) {
     case 'run_physics_checks': {
+      agentOn();
+      const n = (info.checks || []).length, bad = (info.checks || []).filter(c => c.status === 'inconsistent').length;
+      add(logEl, `<div class="st"><code>run_physics_checks</code><span>${n} conservation checks${bad ? `, ${bad} inconsistent` : ''}</span></div>
+        <div class="mt">run by the system, before the model starts; the checks outrank it</div>`, 'step code');
       const ul = add(bodyOf(0), '<h4>Physics checks (code, before the model starts; they outrank it)</h4><ul class="checks"></ul>', '');
       for (const c of info.checks || []) {
         const cls = c.status === 'consistent' ? 'ok' : c.status === 'inconsistent' ? 'bad' : 'na';
@@ -865,7 +989,8 @@ async function handle(ev, g) {
         const el = add(S.hy, `<code>${esc(info.id)}</code><span class="nm">${esc(info.label)}</span><span class="pv">${info.prior.toFixed(2)}</span><div class="meter"><span class="f"></span></div>`, 'hyp pick');
         fill(el.querySelector('.f'), info.prior / 2.5);
         S.hyps[info.id] = el;
-        S.wb?.insertAdjacentHTML('beforeend', `<p class="in">${esc(info.id)}?</p>`);
+        hypCount.hidden = false; hypCount.textContent = Object.keys(S.hyps).length;
+        hypCount.classList.remove('new'); void hypCount.offsetWidth; hypCount.classList.add('new');   // replay the pop
         say(S.runner, `Proposed ${info.id}`);
       }
       await sleep(300);
@@ -885,11 +1010,14 @@ async function handle(ev, g) {
     case 'run_experiment':
       if (ev.kind === 'refused') { stepCard(ev); return; }
       stepCard(ev);
-      await sandbox(ev, info, g);
+      // not awaited: each sandbox starts as its experiment arrives, so they all type and print together
+      S.sandboxes.push(sandbox(ev, info, g).catch(e => console.error(e)));
+      await sleep(150);
       return;
     case 'conclude': case 'declare_unknown':
       if (ev.kind === 'refused') { stepCard(ev); say(S.runner, 'Refused by code'); return; }
       stepCard(ev);
+      await Promise.all(S.sandboxes); if (!ok()) return;   // the fits are read only once every sandbox has finished
       await consolidate(ev, info, g);
       return;
     case 'propose_new_cause': case 'test_predictions':
@@ -914,7 +1042,7 @@ async function sandbox(ev, info, g) {
     S.fetcher = shuttle(sc2.querySelector('.track'), CREW.ada, '#f4f6f8');
     S.boxes = add(bodyOf(2), '', 'boxes');
   }
-  say(S.fetcher, `Fetching recorded ${info.id} runs!`);
+  say(S.fetcher, S.crew ? `Fetching runs for ${S.crew + 1} sandboxes!` : `Fetching recorded ${info.id} runs!`);
   const k = S.crew++, who = SANDBOX_CREW[k % SANDBOX_CREW.length];
   const box = add(S.boxes, `<div class="desk"><div class="tbl"></div>${LAPTOP}</div>
       <div class="term"><div class="tb"><span>sandbox-${k + 1} · ${esc(info.id)}</span><b>starting</b></div><pre class="code"></pre><pre class="out"></pre></div>`, 'box');
@@ -943,13 +1071,14 @@ async function sandbox(ev, info, g) {
   pose(sci, info.passes ? 'cheer' : 'shrug', who); say(sci, info.passes ? 'It fits!' : `Nope, ${info.distance.toFixed(2)}σ off`);
   S.fits[info.id] = info; S.cutoff = info.cutoff;
   if (S.hyps[info.id]) S.hyps[info.id].querySelector('.pv').textContent = info.distance.toFixed(2) + 'σ';
-  await sleep(400);
 }
 
 /* stage 3: the fits against the cutoff, and the verdict code reached */
 async function consolidate(ev, info, g) {
   const ok = () => g === gen;
-  if (S.fetcher) { pose(S.fetcher, 'cheer', CREW.ada); say(S.fetcher, 'Sandboxes done'); }
+  // stopped runners stand mid-track: at the track's end their bubbles ran off the scene
+  if (S.fetcher) { pose(S.fetcher, 'cheer', CREW.ada); S.fetcher.style.left = '50%'; say(S.fetcher, 'Sandboxes done'); }
+  if (S.runner) { pose(S.runner, 'point', CREW.ben); S.runner.style.left = '50%'; say(S.runner, 'Reading done'); }
   done(2); done(1);
   on(3);
   const sc3 = sceneOf(3);
@@ -1054,7 +1183,8 @@ async function report(g) {
     mark('#vx', v.classifier_correct); mark('#vf', v.faultlab_correct);
     btn.outerHTML = `<p class="key in">Answer: ${esc(v.fault)}, testing run ${v.run}. ${v.known ? 'A fault in the library.' : 'Not in the library: the right answer is "no known mechanism fits".'}</p>`;
   });
-  done(4); busy = false; $('#follow').hidden = true;
+  done(4); busy = false;
+  agentEl.classList.add('done'); logPill.textContent = 'done ✓';
   runsEl.querySelectorAll('.run')[cur]?.classList.add('did');
   status('Report ready. Press Reveal to see the true cause, or pick another case.', 'done');
 }

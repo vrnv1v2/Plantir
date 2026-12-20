@@ -137,12 +137,60 @@ h2 { font-size: 128px; }
    02 STORY — 3 a.m. and the alarm wall
    =========================================== */
 .s-story .left { position: absolute; left: var(--pad); top: 64px; bottom: 0; width: 760px; display: flex; flex-direction: column; justify-content: center; }
+.s-story .left { width: 680px; }
 .s-story .clock { font-family: var(--font-display); font-weight: 900; font-size: 260px; line-height: .85; }
 .s-story .line { font-family: var(--font-display); font-weight: 600; font-size: 64px; text-transform: uppercase; color: var(--muted); margin-top: 26px; line-height: 1; }
 .s-story .q { margin-top: 70px; border-left: 8px solid var(--red); padding-left: 34px; font-family: var(--font-display); font-weight: 800; font-size: 76px; text-transform: uppercase; line-height: 1; }
-.alarm-wall { position: absolute; right: var(--pad); top: 160px; width: 860px; display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; }
-.alarm { height: 124px; border: 2px solid var(--line); background: var(--panel); font-family: var(--font-mono); font-size: 19px; color: var(--dim); padding: 12px 14px; display: flex; flex-direction: column; justify-content: space-between; }
-.alarm b { font-weight: 600; font-size: 20px; }
+/* The wall is the control room's big screen; the operator stands in front of it. */
+.alarm-wall { position: absolute; right: var(--pad); top: 104px; width: 900px; display: grid; grid-template-columns: repeat(6, 1fr); gap: 10px; padding: 14px; background: #15181b; border: 2px solid var(--line); }
+.alarm { height: 72px; border: 2px solid var(--line); background: var(--panel); font-family: var(--font-mono); font-size: 15px; color: var(--dim); padding: 7px 10px; display: flex; flex-direction: column; justify-content: space-between; }
+.alarm b { font-weight: 600; font-size: 17px; }
+
+/* The scene below the wall: console, operator, and the on-call engineers asleep.
+   Timeline (s): walks in 0.5-2.6 · scans the wall 2.8-5.2 · hands to head 5.2 ·
+   on-call card 6.2 · "no answer" 8.2. Restarts each time the slide is shown. */
+.room { position: absolute; right: var(--pad); top: 540px; width: 900px; height: 540px; }
+.room .desk { fill: #2a3036; } .room .desk-front { fill: #20252a; }
+.room .mon { fill: #15181b; stroke: var(--line); stroke-width: 2; }
+.room .mon-glow { fill: var(--red); opacity: .25; }
+.slide.active .room .mon-glow { animation: blink 1.1s steps(2) infinite; }
+.op-shirt { fill: #34404b; } .op-arm { stroke: #3b4855; stroke-width: 40; stroke-linecap: round; fill: none; }
+.op-skin { fill: #c9a27e; } .op-hair { fill: #2a2420; } .op-vest { fill: var(--amber); opacity: .85; }
+.op-walk, .op-bob, .op-head, .op-up, .op-fore, .op-shake { transform-box: view-box; transform-origin: 0 0; }
+.op-walk { transform: translateX(-640px); }
+.slide.active .op-walk { animation: op-walk 2.1s cubic-bezier(.3,.1,.3,1) .5s forwards; }
+.slide.active .op-bob { animation: op-bob .35s ease-in-out .5s 6 alternate; }
+.op-head { transform-origin: 0 -292px; }
+.slide.active .op-head { animation: op-scan 2.4s ease-in-out 2.8s 1 forwards; }
+.op-up { transform: rotate(8deg); } .op-fore { transform: rotate(-6deg); }
+.slide.active .op-up { animation: op-up .6s var(--ease) 5.2s forwards; }
+.slide.active .op-fore { animation: op-fore .6s var(--ease) 5.2s forwards; }
+.slide.active .op-shake { animation: op-shake .14s linear 5.8s infinite; }
+.sweat { fill: #9fd3ff; opacity: 0; }
+.slide.active .sweat { animation: sweat 1.4s ease-in 5.9s infinite; }
+.slide.active .sweat.s2 { animation-delay: 6.5s; }
+.oncall { opacity: 0; }
+.slide.active .oncall { animation: fade-in .8s ease 6.2s forwards; }
+.oncall .card { fill: var(--panel); stroke: var(--line); stroke-width: 2; }
+.oncall .t { font-family: var(--font-mono); font-size: 16px; letter-spacing: .12em; fill: var(--muted); }
+.oncall .moon { fill: #d9dde0; }
+.oncall .bed { fill: #3b434b; } .oncall .blanket { fill: #4a5560; } .oncall .sleeper { fill: #c9a27e; }
+.oncall .z { font-family: var(--font-display); font-weight: 800; fill: var(--muted); opacity: 0; }
+.slide.active .oncall .z { animation: zzz 2.4s ease-out infinite; animation-delay: calc(6.4s + var(--zd)); }
+.oncall .calling { font-family: var(--font-mono); font-size: 18px; letter-spacing: .1em; fill: var(--amber); }
+.slide.active .oncall .calling { animation: blink .8s steps(2) 6.2s 5, fade-out .3s ease 8.2s forwards; }
+.oncall .noans { font-family: var(--font-mono); font-size: 18px; font-weight: 600; letter-spacing: .1em; fill: var(--red); opacity: 0; }
+.slide.active .oncall .noans { animation: fade-in .3s ease 8.3s forwards; }
+@keyframes op-walk { to { transform: translateX(0); } }
+@keyframes op-bob { to { transform: translateY(-10px); } }
+@keyframes op-scan { 0% { transform: rotate(0); } 20% { transform: rotate(-14deg) translateX(-6px); } 45% { transform: rotate(12deg) translateX(6px); } 70% { transform: rotate(-9deg) translateX(-4px); } 100% { transform: rotate(0); } }
+@keyframes op-up { to { transform: rotate(160deg); } }
+@keyframes op-fore { to { transform: rotate(110deg); } }
+@keyframes op-shake { 0%,100% { transform: translateX(0); } 25% { transform: translateX(-2px); } 75% { transform: translateX(2px); } }
+@keyframes sweat { 0% { opacity: 0; transform: translateY(0); } 20% { opacity: .9; } 100% { opacity: 0; transform: translateY(46px); } }
+@keyframes zzz { 0% { opacity: 0; transform: translate(0, 0); } 25% { opacity: .9; } 100% { opacity: 0; transform: translate(18px, -40px); } }
+@keyframes fade-in { to { opacity: 1; } }
+@keyframes fade-out { to { opacity: 0; } }
 .slide.active .alarm.on { animation: pulse-red 1.1s steps(1) infinite; animation-delay: var(--ad); }
 .slide.active .alarm.on.amb { animation-name: pulse-amber; }
 
@@ -255,6 +303,16 @@ h2 { font-size: 128px; }
 .pill-needs { font-family: var(--font-mono); font-size: 19px; color: var(--amber); border: 2px solid var(--amber); padding: 6px 14px; }
 .approve { font-family: var(--font-mono); font-size: 24px; font-weight: 600; color: var(--slide-bg); background: var(--green); padding: 10px 30px; }
 
+/* The gap: why a wrong answer costs more than none */
+.stakes { margin-top: 48px; border-left: 6px solid var(--red); padding-left: 28px; font-size: 34px; line-height: 1.35; color: var(--muted); max-width: 1500px; }
+.stakes b { color: var(--text); font-weight: 600; }
+.stakes + .turn { margin-top: 34px; }
+
+/* Insight: the scientific method in six steps */
+.steps.six { grid-template-columns: repeat(6, 1fr); margin-top: 64px; }
+.steps.six .wire { right: calc(100% / 6 - 70px); }
+.step .sub { font-size: 24px; line-height: 1.3; color: var(--muted); margin-top: 12px; padding-right: 28px; }
+
 /* Insight: seven web-demo sections */
 .step .name { font-size: 40px; line-height: .95; padding-right: 12px; }
 .slide.active .step.gate-step .node { border-color: var(--amber); color: var(--amber); box-shadow: 0 0 30px rgba(255,176,32,.25); }
@@ -271,15 +329,36 @@ h2 { font-size: 128px; }
 .slide.active .stamp { opacity: 1; transform: rotate(-6deg) scale(1); transition-delay: calc(.35s + var(--d) * .14s); }
 
 /* ===========================================
-   08 PROOF — unseen faults: 0% vs FaultLab
+   08 PROOF — Tennessee Eastman: three methods, known vs unknown
+   Bars are pre-drawn SVG (0-100% over 320px); colour: grey = known (context),
+   amber = unknown (the point of the slide). Labels under each bar carry identity.
    =========================================== */
-.proof { display: grid; grid-template-columns: 1fr 1fr; gap: 80px; margin-top: 60px; }
-.res .where { font-family: var(--font-mono); font-size: 24px; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); padding-bottom: 18px; border-bottom: 2px solid var(--line); }
-.res .pair { display: flex; align-items: flex-end; gap: 60px; margin-top: 30px; }
-.res .n { font-family: var(--font-display); font-weight: 900; font-size: 210px; line-height: .85; }
-.res .n small { display: block; font-family: var(--font-mono); font-weight: 400; font-size: 22px; color: var(--muted); letter-spacing: .1em; margin-top: 14px; text-transform: uppercase; }
-.res .arrow { font-family: var(--font-display); font-size: 90px; color: var(--dim); padding-bottom: 60px; }
-
+.ev-title { font-size: 92px; }
+.ev-title span { display: block; }
+.ev-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 56px; margin-top: 56px; }
+.ev { background: var(--panel); border-top: 6px solid var(--line); padding: 26px 34px 30px; }
+.ev.win { border-top-color: var(--amber); }
+.ev-h { font-family: var(--font-mono); font-size: 23px; letter-spacing: .12em; text-transform: uppercase; color: var(--text); }
+.ev-sub { font-family: var(--font-mono); font-size: 19px; letter-spacing: .06em; color: var(--dim); margin-top: 6px; }
+.evbars { display: block; width: 100%; height: 330px; margin-top: 8px; overflow: visible; }
+.evbars .grid { stroke: var(--line); stroke-width: 1.5; stroke-dasharray: 6 8; }
+.evbars .base { stroke: var(--dim); stroke-width: 2; }
+.evbars .tick { font-family: var(--font-mono); font-size: 22px; fill: var(--dim); }
+.evbars .cat { font-family: var(--font-mono); font-size: 21px; letter-spacing: .12em; fill: var(--muted); text-anchor: middle; }
+.evbars .val { font-family: var(--font-display); font-weight: 900; font-size: 64px; fill: var(--text); text-anchor: middle; }
+.evbars .val.red { fill: var(--red); }
+.evbars .val.tbd { fill: var(--dim); font-size: 52px; }
+.evbars .k { fill: #aab4bc; } .evbars .u { fill: var(--amber); }
+.evbars .ph { fill: none; stroke: var(--dim); stroke-width: 2; stroke-dasharray: 8 8; }
+.evbars .b { transform: scaleY(0); transform-box: fill-box; transform-origin: 50% 100%; transition: transform 1.1s var(--ease); }
+.slide.active .evbars .b { transform: none; transition-delay: calc(.6s + var(--d, 0) * .14s); }
+.evbars .val { opacity: 0; transition: opacity .6s ease; }
+.slide.active .evbars .val { opacity: 1; transition-delay: calc(1.2s + var(--d, 0) * .14s); }
+.ev-cap { font-size: 28px; color: var(--muted); line-height: 1.35; margin-top: 18px; }
+.ev-cap b { color: var(--text); font-weight: 600; }
+.ev-cap .red { font-weight: 600; } .ev-cap .amber { font-weight: 600; }
+.ev-foot { font-family: var(--font-mono); font-size: 17px; color: var(--dim); bottom: 30px; line-height: 1.5; }
+.ev-foot b { color: var(--muted); font-weight: 500; }
 /* ===========================================
    09 WEDGE — three plugs
    =========================================== */
@@ -310,6 +389,8 @@ h2 { font-size: 128px; }
 .fly-center { position: absolute; left: 430px; top: 430px; width: 360px; margin: -90px 0 0 -180px; text-align: center; font-family: var(--font-display); font-weight: 900; font-size: 64px; text-transform: uppercase; line-height: .95; }
 .fly-side { position: absolute; right: var(--pad); top: 64px; bottom: 0; width: 760px; display: flex; flex-direction: column; justify-content: center; }
 .fly-side h2 { font-size: 104px; }
+.fly-note { margin-top: 48px; border-left: 6px solid var(--amber); padding-left: 28px; font-size: 32px; line-height: 1.4; color: var(--muted); }
+.fly-note b { color: var(--text); font-weight: 600; }
 
 /* ===========================================
    12 MONTHLY REPORT (mock)
@@ -337,6 +418,51 @@ h2 { font-size: 128px; }
 .team div { font-size: 26px; color: var(--muted); border-top: 2px solid var(--line); padding-top: 16px; min-width: 280px; }
 .team b { display: block; color: var(--text); font-family: var(--font-display); font-weight: 800; font-size: 40px; text-transform: uppercase; }
 .invite { position: absolute; right: var(--pad); bottom: 90px; font-family: var(--font-mono); font-size: 28px; color: var(--amber); border: 2px solid var(--amber); padding: 18px 30px; }
+
+/* 13 CLOSE — the same operator, now with FaultLab.
+   Timeline (s): walks in 0.5-2.6 · answer card 2.8 · nods 3.4 · presses Approve 4.6 ·
+   alarms clear 5.2-6.4 · both arms up 6.4 · "no call needed" 6.8. */
+.s-end .left { position: absolute; left: var(--pad); top: 64px; bottom: 0; width: 680px; display: flex; flex-direction: column; justify-content: center; }
+.s-end h2 { font-size: 112px; }
+.s-end .guard { font-size: 26px; margin-top: 30px; }
+.s-end .team { flex-wrap: wrap; gap: 24px 36px; margin-top: 48px; }
+.s-end .team div { min-width: 0; font-size: 22px; }
+.s-end .team b { font-size: 34px; }
+.s-end .invite { position: static; align-self: flex-start; margin-top: 48px; }
+.slide.active.s-end .alarm.on { animation: pulse-red 1.1s steps(1) var(--ad) infinite, to-green .5s ease var(--gd) forwards; }
+.slide.active.s-end .alarm.on.amb { animation-name: pulse-amber, to-green; }
+.slide.active.s-end .alarm.on.cause { animation: pulse-amber 1.1s steps(1) 0s 2, cause 0.4s ease 2.8s forwards, to-green .5s ease 5.2s forwards; }
+@keyframes to-green { from, to { background: #173a2c; border-color: var(--green); color: #c9f5e1; } }
+@keyframes cause { from, to { background: #4a3a17; border-color: var(--amber); color: #ffe7b5; box-shadow: 0 0 0 4px var(--amber); } }
+.slide.active.s-end .room .mon-glow { animation: blink 1.1s steps(2) 0s infinite, to-calm .5s ease 5.2s forwards; }
+@keyframes to-calm { from, to { fill: var(--green); opacity: .2; } }
+.fl-card { opacity: 0; }
+.slide.active .fl-card { animation: fade-in .6s ease 2.8s forwards; }
+.fl-box { fill: var(--panel); stroke: var(--amber); stroke-width: 3; }
+.fl-h { font-family: var(--font-mono); font-size: 15px; font-weight: 600; letter-spacing: .16em; fill: var(--amber); }
+.fl-k { font-family: var(--font-mono); font-size: 13px; letter-spacing: .14em; fill: var(--dim); }
+.fl-v { font-family: var(--font-display); font-weight: 800; font-size: 26px; text-transform: uppercase; fill: var(--text); }
+.fl-btn { fill: var(--green); }
+.slide.active .fl-btn { animation: press .25s ease 4.9s 2 alternate; }
+@keyframes press { to { fill: #a8f0cf; } }
+.fl-bt { font-family: var(--font-mono); font-size: 15px; font-weight: 600; letter-spacing: .1em; fill: var(--slide-bg); text-anchor: middle; }
+.fl-done { font-family: var(--font-mono); font-size: 16px; font-weight: 600; letter-spacing: .1em; fill: var(--green); opacity: 0; }
+.slide.active .fl-done { animation: fade-in .3s ease 5.1s forwards; }
+.slide.active.s-end .op-bob { animation: op-bob .35s ease-in-out .5s 6 alternate, op-hop .3s ease-in-out 6.6s 6 alternate; }
+@keyframes op-hop { from { transform: translateY(0); } to { transform: translateY(-16px); } }
+.slide.active.s-end .op-head { animation: op-nod .5s ease-in-out 3.4s 2; }
+@keyframes op-nod { 50% { transform: translateY(8px); } }
+.slide.active.s-end .op-up.op-r { animation: r-reach .4s var(--ease) 4.6s forwards, r-rest .4s var(--ease) 5.5s forwards, arm-v .5s var(--ease) 6.4s forwards; }
+.slide.active.s-end .op-fore.op-r { animation: f-straight .4s var(--ease) 4.6s forwards; }
+.slide.active.s-end .op-up.op-l { animation: arm-v .5s var(--ease) 6.4s forwards; }
+.slide.active.s-end .op-fore.op-l { animation: f-straight .5s var(--ease) 6.4s forwards; }
+@keyframes r-reach { from { transform: rotate(8deg); } to { transform: rotate(74deg); } }
+@keyframes r-rest { from { transform: rotate(74deg); } to { transform: rotate(8deg); } }
+@keyframes arm-v { from { transform: rotate(8deg); } to { transform: rotate(152deg); } }
+@keyframes f-straight { from { transform: rotate(-6deg); } to { transform: rotate(0deg); } }
+.s-end .oncall { opacity: 0; }
+.slide.active.s-end .oncall { animation: fade-in .6s ease 6.8s forwards; }
+.s-end .oncall .ok { font-family: var(--font-mono); font-size: 17px; font-weight: 600; letter-spacing: .1em; fill: var(--green); }
 
 /* ===========================================
    14 BACKUP — why now (one line per trend)
@@ -390,7 +516,7 @@ body.editing [contenteditable="true"] { outline: 1px dashed rgba(255,176,32,.5);
         <h1 class="reveal" style="--d:1">Fault<span>Lab</span></h1>
         <div class="sub reveal" style="--d:2">An AI <b>scientist</b> for the control room</div>
     </div>
-    <aside class="speaker">(About 3 s.) Go straight into the story.</aside>
+    <aside class="speaker">We're Plantir. We built FaultLab: an AI scientist for the control room.</aside>
 </section>
 
 <!-- 02 · STORY -->
@@ -399,38 +525,94 @@ body.editing [contenteditable="true"] { outline: 1px dashed rgba(255,176,32,.5);
     <div class="left">
         <div class="clock reveal" style="--d:0">3 A.M.</div>
         <div class="line reveal" style="--d:1">One operator. Forty alarms.</div>
-        <div class="q reveal" style="--d:3">Which <span class="amber">one</span> is the cause?</div>
+        <div class="q reveal" style="--d:50">Which <span class="amber">one</span> is the cause?</div>
     </div>
     <div class="alarm-wall reveal-fade" id="alarmWall" style="--d:1"></div>
-    <aside class="speaker">"It's 3 a.m. A reactor starts drifting, and dozens of alarms fire at once, because one fault ripples through every connected loop. A junior operator is alone on shift; the senior engineers are asleep. Somewhere on that wall is a single cause, and the operator has to find it." (~12 s)
-"Forty" is the scene, not a statistic.</aside>
+    <svg class="room" viewBox="0 0 900 540" aria-label="A night-shift operator walks up to the alarm wall, scans it, and puts his hands to his head; the on-call senior engineers are asleep and do not answer.">
+        <!-- console with three screens, all red -->
+        <rect class="mon" x="110" y="8" width="170" height="64"/><rect class="mon-glow" x="114" y="12" width="162" height="56"/>
+        <rect class="mon" x="320" y="8" width="170" height="64"/><rect class="mon-glow" x="324" y="12" width="162" height="56" style="animation-delay:.4s"/>
+        <rect class="mon" x="530" y="8" width="170" height="64"/><rect class="mon-glow" x="534" y="12" width="162" height="56" style="animation-delay:.2s"/>
+        <path class="desk" d="M20 72 H880 L900 118 H0 Z"/>
+        <rect class="desk-front" x="0" y="118" width="900" height="56"/>
+
+        <!-- the operator, seen from behind -->
+        <g transform="translate(330 540)">
+          <g class="op-walk"><g class="op-bob"><g class="op-shake">
+            <path class="op-shirt" d="M-132 10 L-138 -196 Q-136 -258 -72 -264 L72 -264 Q136 -258 138 -196 L132 10 Z"/>
+            <rect class="op-vest" x="-78" y="-252" width="20" height="262"/>
+            <rect class="op-vest" x="58" y="-252" width="20" height="262"/>
+            <rect class="op-vest" x="-134" y="-132" width="268" height="16" opacity=".6"/>
+            <rect class="op-skin" x="-20" y="-300" width="40" height="40"/>
+            <g class="op-head">
+              <circle class="op-skin" cx="-50" cy="-330" r="11"/><circle class="op-skin" cx="50" cy="-330" r="11"/>
+              <circle class="op-skin" cx="0" cy="-336" r="50"/>
+              <path class="op-hair" d="M-50 -330 Q-54 -392 0 -392 Q54 -392 50 -330 Q50 -306 40 -296 Q0 -288 -40 -296 Q-50 -306 -50 -330 Z"/>
+              <path class="sweat" d="M64 -372 q8 14 0 20 q-8 -6 0 -20 Z"/>
+              <path class="sweat s2" d="M-66 -362 q8 14 0 20 q-8 -6 0 -20 Z"/>
+            </g>
+            <g transform="translate(-116 -236)"><g class="op-up">
+              <line class="op-arm" x1="0" y1="0" x2="0" y2="120"/>
+              <g transform="translate(0 120)"><g class="op-fore">
+                <line class="op-arm" x1="0" y1="0" x2="0" y2="115"/><circle class="op-skin" cx="0" cy="115" r="20"/>
+              </g></g>
+            </g></g>
+            <g transform="translate(116 -236) scale(-1 1)"><g class="op-up">
+              <line class="op-arm" x1="0" y1="0" x2="0" y2="120"/>
+              <g transform="translate(0 120)"><g class="op-fore">
+                <line class="op-arm" x1="0" y1="0" x2="0" y2="115"/><circle class="op-skin" cx="0" cy="115" r="20"/>
+              </g></g>
+            </g></g>
+          </g></g></g>
+        </g>
+
+        <!-- on call: the senior engineers, asleep -->
+        <g class="oncall">
+            <rect class="card" x="600" y="250" width="290" height="270"/>
+            <path class="moon" d="M640 286 a18 18 0 1 0 18 26 a14 14 0 1 1 -18 -26 Z"/>
+            <text class="t" x="672" y="296">ON CALL</text>
+            <text class="t" x="672" y="318">SENIOR ENGINEERS</text>
+            <rect class="bed" x="624" y="420" width="112" height="12"/><rect class="bed" x="624" y="392" width="8" height="40"/>
+            <circle class="sleeper" cx="648" cy="404" r="12"/><rect class="blanket" x="662" y="398" width="72" height="22" rx="6"/>
+            <rect class="bed" x="760" y="420" width="112" height="12"/><rect class="bed" x="760" y="392" width="8" height="40"/>
+            <circle class="sleeper" cx="784" cy="404" r="12"/><rect class="blanket" x="798" y="398" width="72" height="22" rx="6"/>
+            <text class="z" x="656" y="380" font-size="22" style="--zd:0s">z</text>
+            <text class="z" x="664" y="372" font-size="30" style="--zd:.8s">Z</text>
+            <text class="z" x="792" y="380" font-size="22" style="--zd:.4s">z</text>
+            <text class="z" x="800" y="372" font-size="30" style="--zd:1.2s">Z</text>
+            <text class="calling" x="624" y="482">CALLING…</text>
+            <text class="noans" x="624" y="482">NO ANSWER</text>
+        </g>
+    </svg>
+    <aside class="speaker">[Talk over the animation.]
+It's 3 a.m. at a chemical plant. One reactor starts to drift, and forty alarms light up the wall. The night-shift operator scans it: everything's red. He calls the senior engineer. No answer: they're asleep. One of those forty alarms is the real cause. Which one?</aside>
 </section>
 
 <!-- 03 · METRICS -->
 <section class="slide" data-title="Metrics">
     <div class="bar"><span><b>PLANTIR</b></span><span>What's at stake</span></div>
     <div class="content">
+        <div class="kicker reveal" style="--d:0">When a plant stops</div>
         <div class="metrics">
-            <div class="metric reveal" style="--d:0">
-                <div class="num amber">$1.4T</div>
-                <div class="lbl">lost to unplanned downtime <b>every year</b></div>
-                <span class="cite">Siemens 2024 · world's 500 largest companies</span>
-            </div>
             <div class="metric reveal" style="--d:1">
-                <div class="num">$450K</div>
-                <div class="lbl">per <b>hour</b> of downtime in oil &amp; gas</div>
-                <span class="cite">Siemens/Senseye 2022</span>
+                <div class="num amber">$1.4T</div>
+                <div class="lbl">a year lost to <b>unplanned plant downtime</b> by the world's 500 largest companies</div>
+                <span class="cite">Siemens (Senseye), <i>The True Cost of Downtime 2024</i> · 181 large plants in heavy industry, oil &amp; gas, automotive, consumer goods · ≈ 11% of revenue</span>
             </div>
             <div class="metric reveal" style="--d:2">
+                <div class="num">$450K</div>
+                <div class="lbl">per <b>hour</b> of downtime at an oil &amp; gas facility</div>
+                <span class="cite">Senseye (Siemens), <i>The True Cost of Downtime 2022</i> · 2021–22 figures</span>
+            </div>
+            <div class="metric reveal" style="--d:3">
                 <div class="num">10<small>/10 min</small></div>
-                <div class="lbl">alarms is already <b>more than one person can handle</b></div>
-                <span class="cite">ISA-18.2 · EEMUA 191</span>
+                <div class="lbl">alarms per operator is already an <b>alarm flood</b></div>
+                <span class="cite">ANSI/ISA-18.2-2016, <i>Management of Alarm Systems for the Process Industries</i> · EEMUA 191, 3rd ed. (2013)</span>
             </div>
         </div>
     </div>
-    <aside class="speaker">"Downtime costs the world's largest companies 1.4 trillion dollars a year. In oil and gas, that's been around 450 thousand dollars every hour. And the person who has to stop it is past the industry's own line for how many alarms anyone can handle." (~12 s)
-Why each matters. Scale: big enough to fund a category. Urgency: FaultLab sells time, so every hour cut from alarm to cause to fix is worth hundreds of thousands. Human limit: the standards call 10+ alarms in 10 minutes a flood; only 2 of 37 consoles benchmarked by the ASM Consortium came close to target.
-Caveats. $1.4T is a vendor survey covering all industries, about 11% of revenue. $450K is 2021–22; oil & gas costs fell in 2023 with oil prices.</aside>
+    <p class="foot reveal" style="--d:5; font-family: var(--font-mono); font-size: 17px; color: var(--dim);">Sources: assets.new.siemens.com · TCOD-2024 &nbsp;|&nbsp; senseye.io/blog/the-true-cost-of-downtime-2022 &nbsp;|&nbsp; isa.org · ISA-18.2 &nbsp;|&nbsp; eemua.org · Publication 191. Siemens figures are vendor surveys.</p>
+    <aside class="speaker">Every minute of that search costs money. The world's 500 largest companies lose 1.4 trillion dollars a year to unplanned plant downtime. In oil and gas, one hour costs around 450 thousand dollars. And the industry's own standards say ten alarms in ten minutes is already a flood. Our operator just got forty.</aside>
 </section>
 
 <!-- 04 · WHY TODAY'S AI FAILS -->
@@ -452,31 +634,30 @@ Caveats. $1.4T is a vendor survey covering all industries, about 11% of revenue.
                 <span class="cite">Magesh et al., J. Empirical Legal Studies 2025</span>
             </div>
         </div>
-        <div class="turn reveal" style="--d:4">Neither one <span class="amber">tests</span> its answer.</div>
+        <div class="stakes reveal" style="--d:4">In a plant, a wrong answer is <b>worse than no answer</b>: act on it, and you can hide the real fault or make it worse.</div>
+        <div class="turn reveal" style="--d:6">Neither one <span class="amber">verifies or tests</span> its answer.</div>
     </div>
-    <aside class="speaker">"Today's AI tools fall into two camps, and both guess. Classifiers can only name a fault they've already seen: on a new one, they never say 'I don't know'. Language models with retrieval read the manuals and write something plausible, but even 'hallucination-free' RAG tools hallucinate 17 to 33 percent of the time. Neither one ever tests its answer. FaultLab does." (~20 s)
-More, for Q&A. Classifiers need labelled fault history plants don't have (Lei et al. 2020) and are overconfident (Guo et al., ICML 2017). An LLM given a diagnostic tool's output scored 77% on Tennessee Eastman, below the tool alone at 83% (Kim 2026, preprint). LLMs drift with the operator's guess (Sharma et al., ICLR 2024) and give different answers to the same input (up to 15% swing; Atil et al., preprint). US and allied cyber agencies: LLMs shouldn't make safety decisions in OT (Dec 2025).</aside>
+    <aside class="speaker">So why hasn't AI fixed this? Because today's AI guesses. Fault classifiers can't say "I don't know": show them a new fault and they're confidently wrong. Language models sound right, but even with retrieval they make things up 17 to 33 percent of the time. In a plant, a wrong answer is worse than no answer: act on it, and you can hide the real fault or make it worse. And neither one verifies or tests its answer.</aside>
 </section>
 
 <!-- 05 · INSIGHT — the web demo's seven sections -->
 <section class="slide" data-title="Insight">
     <div class="bar"><span><b>PLANTIR</b></span><span>How it works</span></div>
     <div class="content">
-        <h2 class="reveal" style="--d:0">Code decides.<br><span class="amber">The model explains.</span></h2>
-        <div class="steps">
+        <div class="kicker reveal" style="--d:0">Like a scientist: hypothesis → experiment → discovery</div>
+        <h2 class="reveal" style="--d:0">It doesn't guess.<br><span class="amber">It experiments.</span></h2>
+        <div class="steps six">
             <div class="wire"><i></i></div>
-            <div class="step reveal" style="--d:0"><div class="node">1</div><div class="name">Alarm</div></div>
-            <div class="step reveal" style="--d:1"><div class="node">2</div><div class="name">Trends</div></div>
-            <div class="step reveal" style="--d:2"><div class="node">3</div><div class="name">Physics checks</div></div>
-            <div class="step reveal" style="--d:3"><div class="node">4</div><div class="name">Possible causes</div></div>
-            <div class="step reveal" style="--d:4"><div class="node">5</div><div class="name">Evidence</div></div>
-            <div class="step reveal" style="--d:5"><div class="node">6</div><div class="name">Conclusion</div></div>
-            <div class="step gate-step reveal" style="--d:6"><div class="node">7</div><div class="name">Recommended actions</div></div>
+            <div class="step reveal" style="--d:0"><div class="node">1</div><div class="name">Alarm</div><div class="sub">Reads the alarm and the trends behind it</div></div>
+            <div class="step reveal" style="--d:1"><div class="node">2</div><div class="name">Hypotheses</div><div class="sub">Possible causes from plant documents and the literature</div></div>
+            <div class="step reveal" style="--d:2"><div class="node">3</div><div class="name">Physics checks</div><div class="sub">Rule out causes the physics says are impossible</div></div>
+            <div class="step reveal" style="--d:3"><div class="node">4</div><div class="name">Experiment</div><div class="sub">Simulate the top 3; find the nearest match</div></div>
+            <div class="step reveal" style="--d:4"><div class="node">5</div><div class="name">Root cause</div><div class="sub">The cause that reproduces the data, or "none fits"</div></div>
+            <div class="step gate-step reveal" style="--d:5"><div class="node">6</div><div class="name">Operator approves</div><div class="sub">One click, one action</div></div>
         </div>
-        <div class="legend reveal" style="--d:8"><span class="c">Every step runs in code</span><span class="m">Plant change waits for the operator</span></div>
+        <div class="legend reveal" style="--d:8"><span class="c">Code decides, the model explains</span><span class="m">Plant change waits for the operator</span></div>
     </div>
-    <aside class="speaker">"FaultLab doesn't guess. It investigates like a senior process engineer, in the same seven steps you'll see on screen: the alarm, the trends behind it, physics checks, possible causes from the plant's own documents, evidence from an experiment for each, a conclusion, and recommended actions that wait for the operator. If nothing fits, the conclusion says so." (~20 s)
-These are the seven numbered sections of the web demo (python app/web/server.py), in the same order. Its live panels, "What FaultLab is doing" and "How likely each cause is", show the same steps as they happen.</aside>
+    <aside class="speaker">FaultLab doesn't guess. It works like a scientist. It reads the alarm and proposes hypotheses from the plant's documents and the literature. Physics rules out the impossible ones. Then it experiments: it simulates the top 3 and finds the one that matches what actually happened. If none fits, it says so. And nothing touches the plant until the operator approves.</aside>
 </section>
 
 <!-- 06 · DEMO 1 — web demo sections 1–4 -->
@@ -513,10 +694,7 @@ These are the seven numbered sections of the web demo (python app/web/server.py)
             </div>
         </div>
     </div>
-    <aside class="speaker">In the web demo pick the local reactor, "Reactor temperature sensor bias", seed 99 (or a random hidden case), and press Run investigation. Walk the "What FaultLab is doing" panel. (~45 s)
-1 Alarm at 8.0 h: the cooling water valve (48%) and purge valve (32%) moved most. 2 Trends: the valve climbs after the red dashed line. The red banner warns the valve will be fully open in about 111 minutes.
-3 Physics checks: 5 run, 3 pass, 2 fail. The reactor thermometer reads 3.5 °C hotter than the separator can explain.
-4 Possible causes: 8 proposed, each quoting a plant document. Physics rules out 5. The punchline: the manuals' favourite suspect, the sticking valve (literature support 0.70, the highest), is ruled out because the valve is moving smoothly. "The documents suggest; the physics decides."</aside>
+    <aside class="speaker">Let me show you. A hidden fault on a simulated reactor. Watch for one moment: the manuals' favourite suspect, a sticking cooling valve, gets thrown out by physics, because the valve is moving smoothly. The documents suggest. The physics decides.</aside>
 </section>
 
 <!-- 07 · DEMO 2 — web demo sections 5–7 -->
@@ -544,32 +722,73 @@ These are the seven numbered sections of the web demo (python app/web/server.py)
             </div>
         </div>
     </div>
-    <aside class="speaker">Continue in the web demo. (~45 s)
-5 Evidence: black is what happened; each coloured line is a simulation of one surviving cause. Sensor bias lands on top of it (0.14× normal noise away). Feed temperature drift is 10× away and the feed ratio step 34×. "How likely each cause is" goes to 100% sensor bias.
-6 Conclusion: reactor temperature sensor bias, high confidence, 3 experiments. It cites the "Instrument reliability notes": "Thermocouples in the reactor drift with age and can develop a bias of several degrees."
-7 Recommended actions: switching the loop to the separator temperature changes the plant, so it waits for Approve. Field-calibrating the thermocouple is marked "no plant change". Click Approve: one click grants one action, through one gate in code, then the grant is revoked. In this build nothing reaches a real plant.</aside>
+    <aside class="speaker">Then it simulates the top 3 and keeps the one that reproduces the data. Let's watch it live.
+[SWITCH TO APP: local reactor · "Reactor temperature sensor bias" · seed 99 · Run investigation]
+· Physics: "The thermometer reads 3.5 degrees hotter than the separator can explain."
+· Causes: "Eight causes, each quoted from a plant document. Physics rules out five, including the manuals' top suspect."
+· Evidence: "Black is what happened. Each colour is a simulation. Sensor bias lands right on top."
+· Conclusion: "Reactor temperature sensor bias. High confidence, sources cited."
+· Approve: "This changes the plant, so it waits. One click, one action."
+[BACK TO SLIDES: Results]</aside>
 </section>
 
 <!-- 08 · PROOF -->
 <section class="slide" data-title="Proof">
-    <div class="bar"><span><b>PLANTIR</b></span><span>Results</span></div>
+    <div class="bar"><span><b>PLANTIR</b></span><span>Results · Tennessee Eastman</span></div>
     <div class="content">
-        <h2 class="reveal" style="--d:0">On faults it has <span class="amber">never seen</span></h2>
-        <div class="proof">
-            <div class="res reveal" style="--d:1">
-                <div class="where">Simulated reactor</div>
-                <div class="pair"><div class="n red">0%<small>Classifier</small></div><div class="arrow">→</div><div class="n green">88%<small>FaultLab</small></div></div>
+        <h2 class="ev-title reveal" style="--d:0"><span>Known faults: near tie.</span><span class="amber">New faults: 0% vs 83%.</span></h2>
+        <div class="ev-grid">
+            <div class="ev reveal" style="--d:1">
+                <div class="ev-h">XGBoost</div>
+                <svg class="evbars" viewBox="0 -50 500 460" role="img" aria-label="XGBoost classifier: known faults 96%, unknown faults 0%">
+                <line class="grid" x1="60" x2="490" y1="200" y2="200"/>
+                <text class="tick" x="0" y="206">50%</text>
+                <text class="tick" x="0" y="366">0%</text>
+                <line class="base" x1="60" x2="490" y1="360" y2="360"/>
+                <path class="b k" style="--d:1" d="M80 360V56.8Q80 52.8 84 52.8H236Q240 52.8 240 56.8V360Z"><title>Known faults: 96%</title></path>
+                <text class="val" style="--d:1" x="160" y="36.8">96%</text>
+                <text class="cat" x="160" y="398">KNOWN</text>
+                <rect class="b u" style="--d:1" x="300" y="355" width="160" height="5" rx="2"><title>Unknown faults: 0%</title></rect>
+                <text class="val red" style="--d:1" x="380" y="344">0%</text>
+                <text class="cat" x="380" y="398">UNKNOWN</text>
+                </svg>
+                <p class="ev-cap"><span class="red">Never says &ldquo;I don&rsquo;t know.&rdquo;</span></p>
             </div>
-            <div class="res reveal" style="--d:2">
-                <div class="where">Tennessee Eastman benchmark</div>
-                <div class="pair"><div class="n red">0%<small>Classifier</small></div><div class="arrow">→</div><div class="n green">55%<small>FaultLab</small></div></div>
+            <div class="ev reveal" style="--d:3">
+                <div class="ev-h">LLM alone</div>
+                <svg class="evbars" viewBox="0 -50 500 460" role="img" aria-label="LLM alone: known faults 61%, unknown faults 37%">
+                <line class="grid" x1="60" x2="490" y1="200" y2="200"/>
+                <text class="tick" x="0" y="206">50%</text>
+                <text class="tick" x="0" y="366">0%</text>
+                <line class="base" x1="60" x2="490" y1="360" y2="360"/>
+                <path class="b k" style="--d:3" d="M80 360V168.8Q80 164.8 84 164.8H236Q240 164.8 240 168.8V360Z"><title>Known faults: 61%</title></path>
+                <text class="val" style="--d:3" x="160" y="148.8">61%</text>
+                <text class="cat" x="160" y="398">KNOWN</text>
+                <path class="b u" style="--d:3" d="M300 360V245.6Q300 241.6 304 241.6H456Q460 241.6 460 245.6V360Z"><title>Unknown faults: 37%</title></path>
+                <text class="val" style="--d:3" x="380" y="225.6">37%</text>
+                <text class="cat" x="380" y="398">UNKNOWN</text>
+                </svg>
+                <p class="ev-cap"><span class="red">Guesses, often wrong.</span></p>
+            </div>
+            <div class="ev win reveal" style="--d:5">
+                <div class="ev-h">FaultLab</div>
+                <svg class="evbars" viewBox="0 -50 500 460" role="img" aria-label="FaultLab: known faults 93%, unknown faults 83%">
+                <line class="grid" x1="60" x2="490" y1="200" y2="200"/>
+                <text class="tick" x="0" y="206">50%</text>
+                <text class="tick" x="0" y="366">0%</text>
+                <line class="base" x1="60" x2="490" y1="360" y2="360"/>
+                <path class="b k" style="--d:5" d="M80 360V66.4Q80 62.4 84 62.4H236Q240 62.4 240 66.4V360Z"><title>Known faults: 93%</title></path>
+                <text class="val" style="--d:5" x="160" y="46.4">93%</text>
+                <text class="cat" x="160" y="398">KNOWN</text>
+                <path class="b u" style="--d:5" d="M300 360V98.4Q300 94.4 304 94.4H456Q460 94.4 460 98.4V360Z"><title>Unknown faults: 83%</title></path>
+                <text class="val" style="--d:5" x="380" y="78.4">83%</text>
+                <text class="cat" x="380" y="398">UNKNOWN</text>
+                </svg>
+                <p class="ev-cap"><span class="amber">Tests, then says &ldquo;none fit.&rdquo;</span></p>
             </div>
         </div>
     </div>
-    <p class="foot reveal" style="--d:4">On faults it knows: <b>on par</b> with classifiers.</p>
-    <aside class="speaker">"On faults it has never seen, the classifier scores zero, because it always guesses. FaultLab catches 88% on our simulator and more than half on the standard Tennessee Eastman benchmark. On familiar faults we're on par: a bit behind on our simulator, ahead on the benchmark." (~25 s)
-Numbers. Simulator: 32 cases per condition; unseen 88% [75–97]; known 94% vs 100%. Tennessee Eastman (Rieth et al. 2017, recorded runs): 120 cases per condition; unseen 55% [46–64]; known 64% vs 56%, top-3 87%. Physics ruled out the true cause in 0 of 64 and 0 of 300 cases. Brackets are 95% bootstrap intervals.
-Honest TEP line: faults that change variance rather than the mean (IDV 8, 10–12, 14) are mostly missed; a variance term is next.</aside>
+    <aside class="speaker">That was one case. Here's the benchmark: Tennessee Eastman, the industry standard. On faults it was trained on, XGBoost scores 96, FaultLab 93. A near tie. On faults neither has seen, XGBoost scores zero: always confidently wrong. An LLM on its own gets 61 percent of known faults and only 37 percent of new ones. FaultLab tests the causes, sees none fit, and says so 83 percent of the time. That's the case that matters.</aside>
 </section>
 
 <!-- 09 · WEDGE -->
@@ -584,8 +803,7 @@ Honest TEP line: faults that change variance rather than the mean (IDV 8, 10–1
         </div>
     </div>
     <p class="foot reveal" style="--d:5"><b>On-premises.</b> No network, no rip-and-replace.</p>
-    <aside class="speaker">"We don't rip and replace anything. Large plants already have historians and process models. We plug into three existing interfaces, run on-premises, and turn retiring engineers' knowledge into an auditable copilot that's awake at 3 a.m." (~20 s)
-For Q&A. About 70% of predictive-maintenance spend is on-premises (Kings Research 2024, a single analyst report). Up to 1 in 4 chemical-industry workers will be eligible to retire within 5 years (Deloitte).</aside>
+    <aside class="speaker">We don't ask plants to rip anything out. We plug into what they already run: their historian, their simulator, their documents. Fully on-premises.</aside>
 </section>
 
 <!-- 10 · MOAT -->
@@ -595,13 +813,12 @@ For Q&A. About 70% of predictive-maintenance spend is on-premises (Kings Researc
         <h2 class="reveal" style="--d:0">The plant is <span class="amber">the moat</span></h2>
         <div class="pillars">
             <div class="pillar reveal" style="--d:1"><div class="n">01</div><h3>Method</h3><p>Physics and experiments. Auditable.</p></div>
-            <div class="pillar reveal" style="--d:2"><div class="n">02</div><h3>Data</h3><p>Every incident becomes a labelled cause.</p></div>
-            <div class="pillar reveal" style="--d:3"><div class="n">03</div><h3>Engineers</h3><p>Chemical engineers on site, per plant.</p></div>
-            <div class="pillar reveal" style="--d:4"><div class="n">04</div><h3>Report</h3><p>A monthly list of what to fix.</p></div>
+            <div class="pillar reveal" style="--d:2"><div class="n">02</div><h3>Engineers</h3><p>Forward-deployed engineers bring each plant's data in, with the plant manager.</p></div>
+            <div class="pillar reveal" style="--d:3"><div class="n">03</div><h3>Memory</h3><p>Every monthly report stays in the system and answers the next fault.</p></div>
+            <div class="pillar reveal" style="--d:4"><div class="n">04</div><h3>Onboarding</h3><p>New engineers learn from an auditable trail of faults and fixes.</p></div>
         </div>
     </div>
-    <aside class="speaker">"Anyone can copy a loop. What they can't copy is what the loop accumulates. Every investigation ends in a verified cause and an operator decision, and every 'I don't know' becomes a new mechanism in that plant's library. Our forward-deployed engineers are chemical engineers who wire it into each plant. And once a month, the plant manager gets one page that says what to fix."
-For Q&A. The physics never ruled out the true cause: 0 of 300 TEP cases. Forward-deployed engineer postings are up more than 10x year on year (Fortune / Lightcast, 2026).</aside>
+    <aside class="speaker">Anyone can copy an agent loop. Nobody can copy what ours accumulates. Our forward-deployed engineers sit with each plant manager and bring that plant's own data in. Every monthly report stays in the system, so the next fault gets answered faster. And every new engineer starts with an auditable trail of every fault and every fix, which cuts onboarding cost.</aside>
 </section>
 
 <!-- 11 · FLYWHEEL -->
@@ -617,9 +834,9 @@ For Q&A. The physics never ruled out the true cause: 0 of 300 TEP cases. Forward
     </div>
     <div class="fly-side">
         <h2 class="reveal" style="--d:3">Every <span class="amber">"I don't know"</span> becomes a known fault.</h2>
+        <div class="fly-note reveal" style="--d:5">Every hypothesis tested is stored with <b>its trigger and its result</b>. Next time, FaultLab looks it up: <b>no experiment is ever run twice.</b></div>
     </div>
-    <aside class="speaker">"The 'I don't know' isn't only a safety feature, it's our data engine. Historians hold years of sensor data, but almost none of it says why something happened. Every abstention is a labelled gap: an engineer fills it, and that mechanism, with its physics check, ships to every similar plant."
-The loop: investigate (alarm, physics, experiment) → verify (operator confirms cause and fix) → encode (an engineer turns "I don't know" into a new mechanism) → sharpen (priors, checks and thresholds per plant).</aside>
+    <aside class="speaker">Every "I don't know" is a labelled gap. An engineer fills it, and the new mechanism ships to every similar plant. And every hypothesis we test is stored with what triggered it and what it found. The next time it comes up, we look it up: no experiment is ever run twice. Each investigation makes the next one faster.</aside>
 </section>
 
 <!-- 12 · MONTHLY REPORT -->
@@ -638,28 +855,85 @@ The loop: investigate (alarm, physics, experiment) → verify (operator confirms
             <h2 class="reveal" style="--d:2; font-size:112px">From 3 a.m. alarms to a <span class="amber">fix list</span></h2>
         </div>
     </div>
-    <aside class="speaker">"Single investigations help the operator. The monthly roll-up is what the plant manager pays for: which valves, sensors and exchangers keep causing trouble, ranked by hours lost, with evidence behind each line." Say clearly that this report is a mock-up.
-Who gets what: the operator gets an answer at 3 a.m.; the plant manager gets a ranked maintenance list; we get a recurring touchpoint and the next mechanism to build.</aside>
+    <aside class="speaker">This is what the plant manager pays for. A mock-up today: the valves, sensors and exchangers that keep causing trouble, ranked by hours lost. The operator gets an answer at 3 a.m. The plant manager gets a fix list.</aside>
 </section>
 
 <!-- 13 · CLOSE -->
-<section class="slide s-close" data-title="Close">
+<section class="slide s-close s-end" data-title="Close">
     <div class="bar"><span><b>PLANTIR</b></span><span><i class="dot green"></i>Normal</span></div>
-    <div class="content">
-        <div class="tag3">
-            <span class="reveal" style="--d:0">Hypothesis.</span>
-            <span class="reveal" style="--d:1">Experiment.</span>
-            <span class="reveal" style="--d:2">Discovery.</span>
-        </div>
-        <div class="guard reveal" style="--d:3">with physics as the guardrail</div>
+    <div class="left">
+        <div class="kicker reveal" style="--d:0">3 A.M., with FaultLab</div>
+        <h2 class="reveal" style="--d:1">Not just the cause.<br><span class="amber">The fix.</span></h2>
+        <div class="guard reveal" style="--d:3">Hypothesis → Experiment → Discovery</div>
         <div class="team">
-            <div class="reveal" style="--d:4"><b>[Name]</b>[role]</div>
-            <div class="reveal" style="--d:5"><b>[Name]</b>[role]</div>
-            <div class="reveal" style="--d:6"><b>[Name]</b>[role]</div>
+            <div class="reveal" style="--d:4"><b>Varun Ram Narayanan</b></div>
+            <div class="reveal" style="--d:5"><b>Nanrui Gong</b></div>
+            <div class="reveal" style="--d:6"><b>Lucas Toh</b></div>
         </div>
+        <div class="invite reveal" style="--d:60">→ Pick a fault. We'll run it live.</div>
     </div>
-    <div class="invite reveal" style="--d:8">→ Pick a fault. We'll run it live.</div>
-    <aside class="speaker">State clearly what you built or improved at the hackathon, separate from any code that existed before. Then invite the judges to pick a fault. (~10 s)</aside>
+    <div class="alarm-wall reveal-fade" id="alarmWallFixed" style="--d:1"></div>
+    <svg class="room" viewBox="0 0 900 540" aria-label="The same operator walks up, reads FaultLab's cause and fix, presses Approve; the alarms clear and he raises both arms. The on-call engineers sleep on: no call needed.">
+        <rect class="mon" x="110" y="8" width="170" height="64"/><rect class="mon-glow" x="114" y="12" width="162" height="56"/>
+        <rect class="mon" x="320" y="8" width="170" height="64"/><rect class="mon-glow" x="324" y="12" width="162" height="56" style="animation-delay:.4s"/>
+        <rect class="mon" x="530" y="8" width="170" height="64"/><rect class="mon-glow" x="534" y="12" width="162" height="56" style="animation-delay:.2s"/>
+        <path class="desk" d="M20 72 H880 L900 118 H0 Z"/>
+        <rect class="desk-front" x="0" y="118" width="900" height="56"/>
+
+        <!-- FaultLab's answer: cause, fix, one button -->
+        <g class="fl-card">
+            <rect class="fl-box" x="570" y="190" width="320" height="200"/>
+            <text class="fl-h" x="592" y="220">FAULTLAB</text>
+            <text class="fl-k" x="592" y="252">CAUSE</text>
+            <text class="fl-v" x="592" y="278">TI-101 sensor bias</text>
+            <text class="fl-k" x="592" y="306">FIX</text>
+            <text class="fl-v" x="592" y="332">Use separator temp</text>
+            <rect class="fl-btn" x="592" y="348" width="140" height="32"/>
+            <text class="fl-bt" x="662" y="370">APPROVE</text>
+            <text class="fl-done" x="746" y="370">✓ DONE</text>
+        </g>
+
+        <!-- the operator, seen from behind -->
+        <g transform="translate(330 540)">
+          <g class="op-walk"><g class="op-bob">
+            <path class="op-shirt" d="M-132 10 L-138 -196 Q-136 -258 -72 -264 L72 -264 Q136 -258 138 -196 L132 10 Z"/>
+            <rect class="op-vest" x="-78" y="-252" width="20" height="262"/>
+            <rect class="op-vest" x="58" y="-252" width="20" height="262"/>
+            <rect class="op-vest" x="-134" y="-132" width="268" height="16" opacity=".6"/>
+            <rect class="op-skin" x="-20" y="-300" width="40" height="40"/>
+            <g class="op-head">
+              <circle class="op-skin" cx="-50" cy="-330" r="11"/><circle class="op-skin" cx="50" cy="-330" r="11"/>
+              <circle class="op-skin" cx="0" cy="-336" r="50"/>
+              <path class="op-hair" d="M-50 -330 Q-54 -392 0 -392 Q54 -392 50 -330 Q50 -306 40 -296 Q0 -288 -40 -296 Q-50 -306 -50 -330 Z"/>
+            </g>
+            <g transform="translate(-116 -236)"><g class="op-up op-l">
+              <line class="op-arm" x1="0" y1="0" x2="0" y2="120"/>
+              <g transform="translate(0 120)"><g class="op-fore op-l">
+                <line class="op-arm" x1="0" y1="0" x2="0" y2="115"/><circle class="op-skin" cx="0" cy="115" r="20"/>
+              </g></g>
+            </g></g>
+            <g transform="translate(116 -236) scale(-1 1)"><g class="op-up op-r">
+              <line class="op-arm" x1="0" y1="0" x2="0" y2="120"/>
+              <g transform="translate(0 120)"><g class="op-fore op-r">
+                <line class="op-arm" x1="0" y1="0" x2="0" y2="115"/><circle class="op-skin" cx="0" cy="115" r="20"/>
+              </g></g>
+            </g></g>
+          </g></g>
+        </g>
+
+        <!-- on call: still asleep, and that's fine now -->
+        <g class="oncall">
+            <rect class="card" x="570" y="404" width="320" height="126"/>
+            <path class="moon" d="M600 424 a14 14 0 1 0 14 20 a11 11 0 1 1 -14 -20 Z"/>
+            <text class="t" x="626" y="440">ON CALL · ASLEEP</text>
+            <rect class="bed" x="592" y="492" width="100" height="10"/><circle class="sleeper" cx="612" cy="478" r="11"/><rect class="blanket" x="624" y="472" width="66" height="20" rx="6"/>
+            <text class="ok" x="712" y="492">NO CALL</text>
+            <text class="ok" x="712" y="514">NEEDED</text>
+        </g>
+    </svg>
+    <aside class="speaker">[Talk over the animation.]
+Same plant. Same 3 a.m. But now FaultLab tells him the cause, and exactly how to fix it. One click. The alarms clear. Nobody gets woken up.
+Hypothesis. Experiment. Discovery. This weekend we built [what's new]. Pick a fault, and we'll run it live.</aside>
 </section>
 
 <!-- 14 · BACKUP: WHY NOW -->
@@ -676,9 +950,8 @@ Who gets what: the operator gets an answer at 3 a.m.; the plant manager gets a r
             <li class="reveal" style="--d:6"><h3>Engineers on site</h3><p>Forward-deployed engineer postings <b>up 10×</b><span class="cite">Fortune / Lightcast, Sep 2026</span></p></li>
         </ul>
     </div>
-    <aside class="speaker">Backup slide: jump here with End, then ← twice, if asked "why now?" or "what about Honeywell?".
-"Why now? The incumbents have started: Honeywell put a language-model assistant in control rooms this year, so buyers will pay. Hypothesis-testing AI is now peer-reviewed science. Cyber agencies want a human in the loop and AI on-premises, which is how we're built. And most plants are still exploring, so nobody owns this yet."
-Honeywell: its assistant forecasts alarms on Honeywell's own system; we test causes, say "I don't know", and work across vendors. EU AI Act high-risk rules apply from Dec 2027 (verify on EUR-Lex). 40% of manufacturers name cybersecurity as their top AI barrier (Cisco 2026).</aside>
+    <aside class="speaker">[Backup: only if asked "why now?" or "what about Honeywell?"]
+Honeywell just put a language-model assistant in control rooms, so buyers will pay. AI scientists are now peer-reviewed science. Regulators want a human in the loop and AI on-premises, which is how we're built. And most plants are still exploring, so nobody owns this yet. Honeywell forecasts alarms on its own system; we test causes, say "I don't know", and work across vendors.</aside>
 </section>
 
 <section class="slide s-src" data-title="Sources">
@@ -686,7 +959,7 @@ Honeywell: its assistant forecasts alarms on Honeywell's own system; we test cau
     <div class="content">
         <div class="kicker">Sources</div>
         <ul class="src">
-            <li><b>$1.4T, ~11% of revenue (Fortune Global 500).</b> Siemens, The True Cost of Downtime 2024. Vendor survey.<span class="u">assets.new.siemens.com · TCOD-2024</span></li>
+            <li><b>$1.4T, ~11% of revenue (Fortune Global 500).</b> Siemens (Senseye), The True Cost of Downtime 2024: 181 large plants in automotive, FMCG, heavy industry, oil &amp; gas (2019–23), extrapolated. Vendor survey.<span class="u">assets.new.siemens.com · TCOD-2024</span></li>
             <li><b>~$450K/h oil &amp; gas downtime (2021–22).</b> Senseye/Siemens, True Cost of Downtime 2022. The 2024 edition notes O&amp;G costs fell in 2023.<span class="u">senseye.io/blog/the-true-cost-of-downtime-2022</span></li>
             <li><b>Alarm flood = 10+ alarms / 10 min / operator.</b> ANSI/ISA-18.2; EEMUA 191. ASM Consortium benchmarking (2005): 2 of 37 consoles near target.<span class="u">process.honeywell.com · ASM Consortium white papers</span></li>
             <li><b>~70% on-prem share of a ~$10.4B predictive-maintenance market (2024).</b> Kings Research. Single analyst estimate.<span class="u">kingsresearch.com/predictive-maintenance-market-2292</span></li>
@@ -745,15 +1018,24 @@ Honeywell: its assistant forecasts alarms on Honeywell's own system; we test cau
                   'FI-150','TI-160','AI-170','PDI-180','TI-190','FI-201','CV-204','TI-205','PI-210','LI-215',
                   'FI-220','TI-225','AI-230','PI-235','TI-240','FIC-245','LI-250','TI-255','PI-260','XA-265'];
     const lim = ['HI','HH','LO','DEV','ROC','HI','LL','HI','DEV','HH'];
-    const wall = document.getElementById('alarmWall');
-    tags.forEach((t, i) => {
-        const el = document.createElement('div');
-        const on = (i * 7) % 10 < 7;
-        el.className = 'alarm' + (on ? ' on' : '') + (on && i % 3 === 0 ? ' amb' : '');
-        el.style.setProperty('--ad', (Math.random() * 1.1).toFixed(2) + 's');
-        el.innerHTML = `<b>${t}</b><span>${on ? lim[i % lim.length] : 'NORM'}</span>`;
-        wall.appendChild(el);
-    });
+    // The story slide's wall floods; the closing slide's wall is the same flood
+    // that clears, tile by tile, once the operator approves the fix (TI-101 is the cause).
+    const build = (id, fixed) => {
+        const wall = document.getElementById(id);
+        if (!wall) return;
+        let k = 0;
+        tags.forEach((t, i) => {
+            const el = document.createElement('div');
+            const on = (i * 7) % 10 < 7;
+            el.className = 'alarm' + (on ? ' on' : '') + (on && i % 3 === 0 ? ' amb' : '') + (fixed && i === 0 ? ' cause' : '');
+            el.style.setProperty('--ad', (Math.random() * 1.1).toFixed(2) + 's');
+            if (fixed && on) el.style.setProperty('--gd', (5.2 + (k++) * 0.06).toFixed(2) + 's');
+            el.innerHTML = `<b>${t}</b><span>${on ? lim[i % lim.length] : 'NORM'}</span>`;
+            wall.appendChild(el);
+        });
+    };
+    build('alarmWall', false);
+    build('alarmWallFixed', true);
 })();
 
 /* ===========================================
