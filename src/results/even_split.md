@@ -5,16 +5,35 @@
 - Cases are recorded testing runs; each faultlab "experiment" is a comparison against recorded training runs of a known fault, not a fresh simulation.
 - Every method judges the same evidence window: 5 samples before the alarm to 14 after (1 h), each run cut at its own dynamic-PCA alarm.
 - Abstain threshold 2.11 sigma, calibrated on training runs of known faults only.
-- Accuracy by run, 95% bootstrap interval, n = cases per cell.
+- Accuracy = correct cases / cases (known: names the true fault; unknown: says nothing known fits; no answer is wrong). 95% bootstrap interval over cases, n = cases per cell.
+- Model rows: claude-haiku-5-5, temperature 0; the agent gets 8 tool calls per case, llm-alone one call.
 
 | method | known: names the fault | unknown: nothing known fits |
 |---|---|---|
-| random | 13% [6%-21%] (n=70) | 0% [0%-0%] (n=50) |
+| random | 9% [3%-16%] (n=70) | 0% [0%-0%] (n=50) |
 | nearest-signature | 79% [69%-87%] (n=70) | 0% [0%-0%] (n=50) |
 | faultlab | 93% [86%-99%] (n=70) | 50% [36%-64%] (n=50) |
+| llm-alone | 19% [10%-29%] (n=70) | 0% [0%-0%] (n=50) |
+| agent | 93% [86%-99%] (n=70) | 50% [36%-64%] (n=50) |
 | xgboost | 96% [90%-100%] (n=70) | 0% [0%-0%] (n=50) |
 
-llm-alone and agent rows skipped: no model connected (set FAULTLAB_LLM, LLM_BASE_URL, LLM_API_KEY, LLM_MODEL).
+Same cases, agent vs the scripted investigator (both run experiments on the same library):
+
+| condition | both right | only agent | only faultlab | both wrong |
+|---|---|---|---|---|
+| known | 65 | 0 | 0 | 5 |
+| unknown | 25 | 0 | 0 | 25 |
+
+Same cases, agent (with experiments) vs llm-alone (same model, no experiments):
+
+| condition | both right | only agent | only llm-alone | both wrong |
+|---|---|---|---|---|
+| known | 13 | 52 | 0 | 5 |
+| unknown | 0 | 25 | 0 | 25 |
+
+Total tokens: agent 4,693,610; llm-alone 157,299.
+
+Agent: handed over to the scripted investigator in 60% of cases; accuracy on the cases it finished itself 85% (n=48). Median 8 tool calls, 0.4 refused per case, median 39738 tokens.
 
 Alarm fired in 100% of cases. Physics checks ruled out the true cause in 0 of 70 known cases (must be 0).
 

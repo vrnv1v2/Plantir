@@ -523,8 +523,15 @@ def agent_notes(df: pd.DataFrame) -> list[str]:
     return out
 
 
-def run_even_suite(runs: int = 10, quick: bool = False) -> tuple[pd.DataFrame, dict]:
-    """Known and unknown conditions on the even split. Returns rows and run notes."""
+def run_even_suite(runs: int = 10, quick: bool = False, workers: int = 8) -> tuple[pd.DataFrame, dict]:
+    """Known and unknown conditions on the even split. Returns rows and run notes.
+
+    Cases run on `workers` threads: almost all the time is spent waiting for the
+    model, and cases share nothing they write (each has its own Investigation and
+    ToolContext; the recorded-run and reply caches are keyed per file). Rows come
+    back in case order whatever the thread timing, and the random baseline is
+    seeded per case, so a rerun gives the same table.
+    """
     suite = Suite.build(plant="tep", split="even")
     known = list(suite.simulator.known)
     library = signature_library(suite)
@@ -534,37 +541,44 @@ def run_even_suite(runs: int = 10, quick: bool = False) -> tuple[pd.DataFrame, d
     provider = make_provider()
     llm_skip = "no model connected (set FAULTLAB_LLM, LLM_BASE_URL, LLM_API_KEY, LLM_MODEL)" \
         if provider.name == "offline" else None
-    rng = random.Random(0)
     candidates = suite.candidates
-    rows: list[dict] = []
-    for condition, faults in (("known", known), ("unknown", list(tep_dictionary.UNKNOWN_FAULTS))):
-        for truth in faults:
-            for run in suite.simulator.runs(truth, "test")[: 1 if quick else runs]:
-                observed = suite.simulator.load_case(truth, run)
-                fired = suite.monitor.detect(observed).fired
-                target = truth if condition == "known" else ABSTAIN
-                outs = [
-                    method_random(suite, observed, truth, candidates, rng),
-                    method_nearest_signature(suite, observed, truth, candidates, rng, library),
-                    method_faultlab(suite, observed, truth, candidates, rng, abstain_sigma=threshold),
-                ]
-                if llm_skip is None:
-                    outs.append(method_llm(suite, observed, truth, candidates, provider))
-                    outs.append(method_agent(suite, observed, truth, candidates, provider, threshold))
-                if xgb is not None:
-                    outs.append(Outcome("xgboost", truth, xgb(observed), [], 0))
-                for o in outs:
-                    rows.append({
-                        "condition": condition, "method": o.method, "truth": truth, "run": run,
-                        "alarm": fired, "predicted": o.predicted, "correct": o.predicted == target,
-                        "experiments": o.experiments,
-                        "truth_ruled_out": o.truth_ruled_out and condition == "known",
-                        **{f"x_{k}": v for k, v in o.extra.items()},
-                    })
+    cases = [(condition, truth, run)
+             for condition, faults in (("known", known), ("unknown", list(tep_dictionary.UNKNOWN_FAULTS)))
+             for truth in faults
+             for run in suite.simulator.runs(truth, "test")[: 1 if quick else runs]]
+
+    def one(case: tuple) -> list[dict]:
+        condition, truth, run = case
+        rng = random.Random(f"{truth}-{run}")       # per case: independent of thread order
+        observed = suite.simulator.load_case(truth, run)
+        fired = suite.monitor.detect(observed).fired
+        target = truth if condition == "known" else ABSTAIN
+        outs = [
+            method_random(suite, observed, truth, candidates, rng),
+            method_nearest_signature(suite, observed, truth, candidates, rng, library),
+            method_faultlab(suite, observed, truth, candidates, rng, abstain_sigma=threshold),
+        ]
+        if llm_skip is None:
+            outs.append(method_llm(suite, observed, truth, candidates, provider))
+            outs.append(method_agent(suite, observed, truth, candidates, provider, threshold))
+        if xgb is not None:
+            outs.append(Outcome("xgboost", truth, xgb(observed), [], 0))
+        return [{
+            "condition": condition, "method": o.method, "truth": truth, "run": run,
+            "alarm": fired, "predicted": o.predicted, "correct": o.predicted == target,
+            "experiments": o.experiments,
+            "truth_ruled_out": o.truth_ruled_out and condition == "known",
+            **{f"x_{k}": v for k, v in o.extra.items()},
+        } for o in outs]
+
+    load_tools()                                    # register tools once, before any thread
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
+        rows = [r for case_rows in pool.map(one, cases) for r in case_rows]
     import os
     notes = {"model": os.environ.get("LLM_MODEL") if llm_skip is None else None,
              "threshold": threshold, "candidates": candidates, "xgboost_skipped": xgb_skip,
-             "llm_skipped": llm_skip, "quick": quick}
+             "llm_skipped": llm_skip, "quick": quick, "workers": workers}
     return pd.DataFrame(rows), notes
 
 
@@ -752,10 +766,12 @@ def main() -> int:
     ap.add_argument("--runs", type=int, default=10, help="tep: testing runs per fault (max 10)")
     ap.add_argument("--split", choices=sorted(tep_dictionary.SPLITS), default=tep_dictionary.DEFAULT_SPLIT,
                     help="tep: which faults the agent knows (see tep_dictionary.SPLITS)")
+    ap.add_argument("--workers", type=int, default=8,
+                    help="tep even split: cases run in parallel (the model calls dominate)")
     args = ap.parse_args()
 
     if args.plant == "tep" and args.split == "even":
-        df, notes = run_even_suite(runs=args.runs, quick=args.quick)
+        df, notes = run_even_suite(runs=args.runs, quick=args.quick, workers=args.workers)
         text = summarise_even(df, notes)
         print(text)
         if not args.quick:
