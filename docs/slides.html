@@ -489,9 +489,21 @@ h2 { font-size: 128px; }
    =========================================== */
 .progress { position: fixed; left: 0; bottom: 0; height: 3px; background: var(--amber); z-index: 1000; transition: width .6s var(--ease); }
 .counter-ui { position: fixed; right: 18px; bottom: 12px; z-index: 1000; font: 12px 'IBM Plex Mono', monospace; color: #5d666e; letter-spacing: .1em; }
-.notes { position: fixed; left: 0; right: 0; bottom: 0; z-index: 1001; max-height: 38vh; overflow: auto; background: rgba(18,21,24,.96); border-top: 2px solid var(--amber); color: #e9edf0; font: 16px/1.55 'IBM Plex Sans', sans-serif; padding: 16px 28px 26px; transform: translateY(100%); transition: transform .4s var(--ease); white-space: pre-line; }
-.notes.open { transform: none; }
-.notes .h { font: 12px 'IBM Plex Mono', monospace; color: var(--amber); letter-spacing: .14em; margin-bottom: 6px; white-space: normal; }
+/* Presenter view (N): the slide keeps the top-left of the window at exact 16:9 and the
+   notes sit in a panel to its right, so a screen recording of the slide area never shows them. */
+:root { --pw: clamp(340px, 30vw, 560px); }
+body.presenter .deck-viewport { right: var(--pw); }
+body.presenter .progress, body.presenter .counter-ui { display: none; }
+.notes { position: fixed; top: 0; right: 0; bottom: 0; width: var(--pw); z-index: 1001; display: none; flex-direction: column; gap: 16px; background: #0e1113; border-left: 2px solid var(--amber); color: #e9edf0; font: 21px/1.55 'IBM Plex Sans', sans-serif; padding: 20px 26px 22px; }
+body.presenter .notes { display: flex; }
+.notes .h { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; font: 14px 'IBM Plex Mono', monospace; color: var(--amber); letter-spacing: .1em; }
+.notes .timer { font: 600 22px 'IBM Plex Mono', monospace; color: #e9edf0; background: none; border: 0; cursor: pointer; letter-spacing: .04em; }
+#notesBody { flex: 1; overflow: auto; white-space: pre-line; }
+.notes .next { font: 14px 'IBM Plex Mono', monospace; color: #8d979f; letter-spacing: .06em; border-top: 1px solid #3b434b; padding-top: 12px; }
+.notes .nav { display: flex; gap: 10px; }
+.notes .nav button { flex: 1; min-height: 44px; font: 600 15px 'IBM Plex Mono', monospace; color: #e9edf0; background: #252a2f; border: 1px solid #3b434b; cursor: pointer; }
+.notes .nav button:hover { border-color: var(--amber); }
+.notes .hint { font: 12px 'IBM Plex Mono', monospace; color: #5d666e; }
 .slide aside.speaker { display: none; }
 .edit-hotzone { position: fixed; top: 0; left: 0; width: 80px; height: 80px; z-index: 10000; cursor: pointer; }
 .edit-toggle { position: fixed; top: 16px; left: 16px; z-index: 10001; opacity: 0; pointer-events: none; transition: opacity .3s; background: #252a2f; color: #ffb020; border: 1px solid #ffb020; font: 13px 'IBM Plex Mono', monospace; padding: 8px 12px; cursor: pointer; }
@@ -1005,7 +1017,13 @@ Honeywell just put a language-model assistant in control rooms, so buyers will p
 <!-- Deck chrome: outside the stage -->
 <div class="progress" id="progress"></div>
 <div class="counter-ui" id="counterUi"></div>
-<div class="notes" id="notes"><div class="h">SPEAKER NOTES · press N to hide</div><div id="notesBody"></div></div>
+<aside class="notes" id="notes" aria-label="Speaker notes">
+    <div class="h"><span id="notesCount"></span><button class="timer" id="notesTimer" title="Click to restart the timer">00:00</button></div>
+    <div id="notesBody"></div>
+    <div class="next" id="notesNext"></div>
+    <div class="nav"><button id="notesPrev">← Back</button><button id="notesFwd">Next →</button></div>
+    <div class="hint">N hides this panel · record only the slide on the left</div>
+</aside>
 <div class="edit-hotzone"></div>
 <button class="edit-toggle" id="editToggle" title="Edit mode (E)">EDIT</button>
 
@@ -1052,11 +1070,30 @@ class SlidePresentation {
         this.show(Number.isFinite(start) ? start - 1 : 0, true);
     }
     setupScale() {
-        const scale = () => {
-            const f = Math.min(innerWidth / 1920, innerHeight / 1080);
-            this.stage.style.transform = `translate(${(innerWidth - 1920 * f) / 2}px, ${(innerHeight - 1080 * f) / 2}px) scale(${f})`;
+        // In presenter view the slide is pinned to the top-left, so the area to record never moves.
+        const vp = this.stage.parentElement;
+        this.rescale = () => {
+            const w = vp.clientWidth, h = vp.clientHeight, f = Math.min(w / 1920, h / 1080);
+            const pres = document.body.classList.contains('presenter');
+            const x = pres ? 0 : (w - 1920 * f) / 2, y = pres ? 0 : (h - 1080 * f) / 2;
+            this.stage.style.transform = `translate(${x}px, ${y}px) scale(${f})`;
         };
-        scale(); addEventListener('resize', scale);
+        this.rescale(); addEventListener('resize', this.rescale);
+        try { if (localStorage.getItem('plantir-presenter') === '1') this.togglePresenter(true); } catch (e) {}
+        document.getElementById('notesPrev').addEventListener('click', e => { e.currentTarget.blur(); this.go(-1); });
+        document.getElementById('notesFwd').addEventListener('click', e => { e.currentTarget.blur(); this.go(1); });
+        document.getElementById('notesTimer').addEventListener('click', () => { this.t0 = Date.now(); });
+        this.t0 = Date.now();
+        setInterval(() => {
+            const sec = Math.floor((Date.now() - this.t0) / 1000);
+            document.getElementById('notesTimer').textContent = `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`;
+        }, 500);
+    }
+    togglePresenter(on) {
+        const pres = document.body.classList.toggle('presenter', on);
+        if (pres && on === undefined) this.t0 = Date.now();
+        try { localStorage.setItem('plantir-presenter', pres ? '1' : '0'); } catch (e) {}
+        this.rescale();
     }
     setupKeys() {
         document.addEventListener('keydown', e => {
@@ -1065,7 +1102,7 @@ class SlidePresentation {
             else if (['ArrowLeft','ArrowUp','PageUp','Backspace'].includes(e.key)) { e.preventDefault(); this.go(-1); }
             else if (e.key === 'Home') this.show(0);
             else if (e.key === 'End') this.show(this.slides.length - 1);
-            else if (e.key === 'n' || e.key === 'N') document.getElementById('notes').classList.toggle('open');
+            else if (e.key === 'n' || e.key === 'N') this.togglePresenter();
         });
     }
     setupTouch() {
@@ -1108,6 +1145,9 @@ class SlidePresentation {
         document.getElementById('counterUi').textContent = `${String(i + 1).padStart(2, '0')} / ${String(this.slides.length).padStart(2, '0')} · ${this.slides[i].dataset.title}`;
         const n = this.slides[i].querySelector('aside.speaker');
         document.getElementById('notesBody').textContent = n ? n.textContent : '—';
+        document.getElementById('notesCount').textContent = `${String(i + 1).padStart(2, '0')} / ${String(this.slides.length).padStart(2, '0')} · ${this.slides[i].dataset.title}`;
+        const nx = this.slides[i + 1];
+        document.getElementById('notesNext').textContent = nx ? `Next: ${nx.dataset.title}` : 'Last slide';
     }
 }
 const deck = new SlidePresentation();
