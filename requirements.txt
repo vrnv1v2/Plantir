@@ -7,6 +7,7 @@ pytest>=8.0
 pyarrow>=14.0          # reads the committed TEP slice (data/tep/*.parquet)
 pyreadr>=0.5           # only scripts/fetch_tep.py, to read the raw Rieth .RData files
 pypdf>=4.0             # only when a .pdf is dropped into faultlab/knowledge/corpus/
+xgboost>=1.7           # only for the TEP benchmark
 
 # Optional, not imported by the core:
 #   streamlit>=1.30          a browser UI over the investigation
