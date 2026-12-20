@@ -30,6 +30,20 @@ button,select{font:inherit;color:inherit}
 .band{padding-block:clamp(22px,3vw,40px);padding-inline:max(4vw,16px)}
 .wrap{max-width:1320px;margin:0 auto}
 .top{background:var(--panel)}
+/* the site's own bar: Demo, Video, Slides. The page opens on the video. */
+:root{--navh:56px}
+.sitenav{position:sticky;top:0;z-index:50;height:var(--navh);display:flex;align-items:center;gap:28px;padding-inline:max(4vw,16px);
+  background:#121519;color:#f2f5f7;font-family:Aptos,"Segoe UI",system-ui,sans-serif}
+.sitenav .brand{font-weight:700;font-size:22px;letter-spacing:.01em}
+.views{display:flex;gap:4px;height:100%}
+.views [role=tab]{font:600 18px/1 Aptos,"Segoe UI",system-ui,sans-serif;background:none;border:0;border-bottom:3px solid transparent;color:#c3cbd3;padding:0 16px;cursor:pointer}
+.views [role=tab]:hover{color:#fff}
+.views [role=tab][aria-selected=true]{color:#fff;border-bottom-color:var(--sun)}
+.views [role=tab]:focus-visible{outline:2px solid var(--sun);outline-offset:-4px}
+.view[hidden]{display:none!important}   /* #view-video sets its own display */
+#view-video{background:#0d1013;min-height:calc(100vh - var(--navh));display:grid;place-items:center;padding:clamp(12px,2vw,28px)}
+#pitch{width:100%;max-width:1600px;max-height:calc(100vh - var(--navh) - 56px);aspect-ratio:16/9;background:#000;border-radius:10px}
+#deck{display:block;width:100%;height:calc(100vh - var(--navh));border:0;background:#000}
 .note{color:var(--mute);font-size:17px;max-width:72ch;margin:8px 0 20px}
 .deck{display:grid;grid-template-columns:minmax(0,330px) minmax(0,1fr);gap:20px}
 @media(max-width:860px){.deck{grid-template-columns:minmax(0,1fr)}}
@@ -289,7 +303,7 @@ footer{color:var(--mute);font-size:17px}
 /* the stages on the left, the agent's own log pinned on the right: the log never makes the page scroll */
 .flowband .wrap{max-width:1700px}
 .flowgrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(320px,420px);gap:20px;align-items:start}
-.agent{position:sticky;top:12px;max-height:calc(100vh - 24px);display:flex;flex-direction:column;background:var(--card);color:var(--ink);
+.agent{position:sticky;top:calc(var(--navh) + 12px);max-height:calc(100vh - var(--navh) - 24px);display:flex;flex-direction:column;background:var(--card);color:var(--ink);
   border-radius:20px;padding:16px 16px 12px;border:4px solid transparent;transition:border-color .5s}
 .agent.on{border-color:var(--sun)}
 .agent .pill{font-size:15px;padding:1px 10px}
@@ -332,6 +346,21 @@ footer{color:var(--mute);font-size:17px}
 </style>
 </head>
 <body>
+<header class="sitenav">
+  <span class="brand">FaultLab</span>
+  <nav class="views" role="tablist" aria-label="Site">
+    <button role="tab" id="go-demo" aria-controls="view-demo" aria-selected="false" tabindex="-1">Demo</button>
+    <button role="tab" id="go-video" aria-controls="view-video" aria-selected="true">Video</button>
+    <button role="tab" id="go-slides" aria-controls="view-slides" aria-selected="false" tabindex="-1">Slides</button>
+  </nav>
+</header>
+<div class="view" id="view-video" role="tabpanel" aria-labelledby="go-video">
+  <video id="pitch" src="/media/pitch.mp4" controls playsinline preload="metadata"></video>
+</div>
+<div class="view" id="view-slides" role="tabpanel" aria-labelledby="go-slides" hidden>
+  <iframe id="deck" title="FaultLab slides" data-src="/slides"></iframe>
+</div>
+<div class="view" id="view-demo" role="tabpanel" aria-labelledby="go-demo" hidden>
 <section class="band top">
   <div class="wrap">
     <h1>FaultLab: live investigation <span class="badge" id="badge" hidden></span></h1>
@@ -431,6 +460,7 @@ footer{color:var(--mute);font-size:17px}
   </div>
 </section>
 <footer class="band foot"><div class="wrap">Nothing here touches a plant: an action that changes the plant waits for an operator's approval, one action at a time. <a href="/classic">The detailed screen</a> shows the full record: trends, every check, the audit log.</div></footer>
+</div>
 
 <div hidden><span class="ink" id="c-ink"></span><span class="mut" id="c-mut"></span><span class="red" id="c-red"></span><span class="soft" id="c-soft"></span></div>
 
@@ -585,7 +615,7 @@ function aim(y) {
   y = Math.max(0, Math.min(y, document.documentElement.scrollHeight - innerHeight));
   if (y > scrollY + 1) scrollTarget = y;
 }
-function toStage(k) { aim(stages[k].getBoundingClientRect().top + scrollY - 16); }
+function toStage(k) { aim(stages[k].getBoundingClientRect().top + scrollY - 72); }   // 72: clear of the site bar
 function follow(el) {
   if (logEl.contains(el)) { logFollow(); return; }
   if (hypPane.contains(el)) return;   // the hypotheses tab is read at the reader's pace: it never moves the page or itself
@@ -1259,6 +1289,46 @@ function renderActions(sideCol, R) {
 
 init();
 }
+</script>
+<script>
+/* Site views. The address's hash names the view, so a link can open Demo or Slides directly;
+   with no hash the visitor lands on the video. */
+(() => {
+  const ids = ['demo', 'video', 'slides'], video = document.getElementById('pitch'), deck = document.getElementById('deck');
+  let first = true;
+  function show(id, push) {
+    if (!ids.includes(id)) id = 'video';
+    for (const k of ids) {
+      const on = k === id, tab = document.getElementById('go-' + k);
+      tab.setAttribute('aria-selected', on); tab.tabIndex = on ? 0 : -1;
+      document.getElementById('view-' + k).hidden = !on;
+    }
+    if (id !== 'video') video.pause();
+    if (id === 'slides') {
+      if (!deck.src) deck.src = deck.dataset.src;   // loaded on first visit: the deck is heavy and animates
+      deck.focus();                                  // so the arrow keys turn its slides
+    }
+    if (id === 'video' && first) {
+      // Browsers refuse sound before the visitor has interacted; then start muted rather than not at all.
+      video.play().catch(() => { video.muted = true; video.play().catch(() => {}); });
+    }
+    first = false;
+    if (push) history.replaceState(null, '', '#' + id);
+    scrollTo(0, 0);
+    window.dispatchEvent(new Event('resize'));       // the demo's chart measures itself when shown
+  }
+  document.querySelector('.views').addEventListener('click', e => {
+    const b = e.target.closest('[role=tab]'); if (b) show(b.id.slice(3), true);
+  });
+  document.querySelector('.views').addEventListener('keydown', e => {
+    const d = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (!d) return;
+    const cur = ids.findIndex(k => document.getElementById('go-' + k).getAttribute('aria-selected') === 'true');
+    const next = ids[(cur + d + ids.length) % ids.length];
+    show(next, true); document.getElementById('go-' + next).focus();
+  });
+  addEventListener('hashchange', () => show(location.hash.slice(1), false));
+  show(location.hash.slice(1), false);
+})();
 </script>
 </body>
 </html>

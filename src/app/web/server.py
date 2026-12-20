@@ -55,6 +55,11 @@ from faultlab.tools.registry import ToolContext, execute_tool  # noqa: E402
 
 PAGE = Path(__file__).resolve().parent / "index.html"          # the animated investigation
 CLASSIC = Path(__file__).resolve().parent / "classic.html"     # the detailed screen
+SLIDES = Path(__file__).resolve().parents[3] / "docs" / "slides.html"   # the pitch deck, shown in the Slides tab
+VIDEO = Path(__file__).resolve().parent / "media" / "pitch.mp4"         # the pitch video, shown first
+# Inside the site's Slides tab the deck is for watching: the presenter's notes and
+# edit button stay in the standalone file.
+SLIDES_EMBED_CSS = b"<style>.notes,.edit-toggle,.edit-hotzone{display:none!important}</style></head>"
 PLANT_NAMES = {"cstr": "Local simulator (small reactor unit)", "tep": "Tennessee Eastman (recorded data)"}
 # What the page offers. The CSTR stays runnable through the API (and its tests),
 # but the page shows only the recorded plant.
@@ -919,6 +924,47 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def _send_file(self, path: Path, ctype: str) -> None:
+        """A file with byte ranges: browsers seek in a video by asking for a range."""
+        if not path.is_file():
+            return self._send(404, {"error": "not found"})
+        size = path.stat().st_size
+        start, end = 0, size - 1
+        rng = self.headers.get("Range", "")
+        m = re.fullmatch(r"bytes=(\d*)-(\d*)", rng.strip())
+        if m and (m.group(1) or m.group(2)):
+            if m.group(1):
+                start = int(m.group(1))
+                end = min(int(m.group(2)), size - 1) if m.group(2) else size - 1
+            else:                                   # "bytes=-N": the last N bytes
+                start = max(0, size - int(m.group(2)))
+            if start > end or start >= size:
+                self.send_response(416)
+                self.send_header("Content-Range", f"bytes */{size}")
+                self.end_headers()
+                return
+            self.send_response(206)
+            self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+        else:
+            self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Content-Length", str(end - start + 1))
+        self.send_header("Cache-Control", "public, max-age=3600")
+        self.end_headers()
+        with path.open("rb") as f:
+            f.seek(start)
+            left = end - start + 1
+            try:
+                while left > 0:
+                    chunk = f.read(min(1 << 20, left))
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+                    left -= len(chunk)
+            except (BrokenPipeError, ConnectionResetError):
+                pass                                # the viewer seeked away or closed the tab
+
     def _job(self, qs) -> Job | None:
         return JOBS.get((qs.get("job") or [""])[0])
 
@@ -927,6 +973,13 @@ class Handler(BaseHTTPRequestHandler):
         qs = parse_qs(url.query)
         if url.path in ("/", "/index.html"):
             return self._send(200, PAGE.read_bytes(), "text/html; charset=utf-8")
+        if url.path in ("/slides", "/slides.html"):
+            if not SLIDES.is_file():
+                return self._send(404, {"error": "not found"})
+            return self._send(200, SLIDES.read_bytes().replace(b"</head>", SLIDES_EMBED_CSS, 1),
+                              "text/html; charset=utf-8")
+        if url.path == "/media/pitch.mp4":
+            return self._send_file(VIDEO, "video/mp4")
         if url.path in ("/classic", "/classic.html"):
             return self._send(200, CLASSIC.read_bytes(), "text/html; charset=utf-8")
         if url.path == "/api/preview":
