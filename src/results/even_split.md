@@ -13,7 +13,7 @@
 | random | 9% [3%-16%] (n=70) | 0% [0%-0%] (n=50) |
 | nearest-signature | 79% [69%-87%] (n=70) | 0% [0%-0%] (n=50) |
 | faultlab | 93% [86%-99%] (n=70) | 50% [36%-64%] (n=50) |
-| llm-alone | 19% [10%-29%] (n=70) | 0% [0%-0%] (n=50) |
+| llm-alone | 60% [49%-71%] (n=70) | 42% [28%-56%] (n=50) |
 | agent | 93% [86%-99%] (n=70) | 50% [36%-64%] (n=50) |
 | xgboost | 96% [90%-100%] (n=70) | 0% [0%-0%] (n=50) |
 
@@ -28,10 +28,10 @@ Same cases, agent (with experiments) vs llm-alone (same model, no experiments):
 
 | condition | both right | only agent | only llm-alone | both wrong |
 |---|---|---|---|---|
-| known | 13 | 52 | 0 | 5 |
-| unknown | 0 | 25 | 0 | 25 |
+| known | 39 | 26 | 3 | 2 |
+| unknown | 9 | 16 | 12 | 13 |
 
-Total tokens: agent 4,693,610; llm-alone 157,299.
+Total tokens: agent 4,693,610; llm-alone 190,472.
 
 Agent: handed over to the scripted investigator in 60% of cases; accuracy on the cases it finished itself 85% (n=48). Median 8 tool calls, 0.4 refused per case, median 39738 tokens.
 

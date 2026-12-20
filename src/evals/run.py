@@ -401,6 +401,12 @@ def load_xgboost(known: list[str], monitor=None):
 LLM_SYSTEM = ("You diagnose faults on the Tennessee Eastman plant from sensor data. You may name "
               "only one of the listed known faults, or say none of them fits. Answer with JSON only.")
 
+# The same per-reply limit as the agent's, taken from the agent loop so the two
+# cannot drift apart. Models that think before answering spend the limit on thinking
+# first: at 200 tokens claude-haiku-5-5 returned an empty reply on 105 of 120 cases,
+# which scored as "no answer" rather than as a judgement.
+from faultlab.orchestrator import MAX_TOKENS_PER_CALL as LLM_REPLY_TOKENS
+
 
 def method_llm(suite: Suite, observed, truth, allowed, provider) -> Outcome:
     """The model alone: the case's evidence window and the known faults, no experiments.
@@ -422,7 +428,7 @@ def method_llm(suite: Suite, observed, truth, allowed, provider) -> Outcome:
               "The readings that moved most, over the hour around the alarm (in standard "
               f"deviations of normal operation):\n{readings}\n\n"
               'Reply with JSON only: {"answer": one fault id from the list, or "none"}.')
-    reply = provider.complete(prompt, system=LLM_SYSTEM, max_tokens=200, temperature=0.0)
+    reply = provider.complete(prompt, system=LLM_SYSTEM, max_tokens=LLM_REPLY_TOKENS, temperature=0.0)
     raw = reply.json()
     answer = raw.get("answer") if isinstance(raw, dict) else None
     predicted = ABSTAIN if answer == "none" else (answer if answer in allowed else None)
