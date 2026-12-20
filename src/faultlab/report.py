@@ -24,8 +24,26 @@ def render(case: Investigation, show_notebook: bool = True) -> str:
     else:
         add("\nNo alarm: the plant stayed inside normal operation.")
 
+    if case.plan:
+        w = case.plan[0]["weights"]
+        add("\nHYPOTHESES  (the model proposed them; code ranked them by "
+            + " + ".join(f"{v:.2f} {k}" for k, v in w.items()) + " and tested the top ones)")
+        for h in case.plan:
+            c = h["components"]
+            fit = (f"  fit {h['fit']:.2f} sigma ({'passes' if h.get('passes') else 'fails'})"
+                   if "fit" in h else "")
+            add(f"  {h['order']}. {h['id']:6} score {h['score']:.3f}  [{h['status']}]"
+                + ("  [added by code]" if h["added"] == "code" else f"  model rank {h['model_rank']}") + fit)
+            add("      " + "  ".join(f"{k} {v:.2f}" for k, v in c.items())
+                + (f"  quote: {h['quote_source']}" if h.get("quote_source") else ""))
+            if h.get("ruled_out"):
+                add(f"      ruled out: {_wrap(h['ruled_out'], 62, indent=17)}")
+            if h["reason"]:
+                add(f"      why:    {_wrap(h['reason'], 62, indent=14)}")
+
     if case.agent_steps:
-        add(f"\nAGENT STEPS  (the model chose each tool; code ran it and made every numerical call)")
+        add(f"\nAGENT STEPS  (the model {'proposed, explained and reported' if case.plan else 'chose each tool'}"
+            "; code ran every tool and made every numerical call)")
         for st in case.agent_steps:
             add(f"  {st['call']:2}. {st['tool']}" + ("" if st["ok"] else "  [REFUSED]")
                 + ("  [by the system]" if st.get("by") == "code" else ""))
@@ -104,6 +122,10 @@ def render(case: Investigation, show_notebook: bool = True) -> str:
                 add(f"  {test['share_held']:.0%} of the predictions held ({test['rule']}).")
     else:
         add("\nNo conclusion: the evidence does not settle this.")
+
+    if case.model_report:
+        add("\nREPORT  (written by the model from the tool results; the verdict above is code's)")
+        add("  " + _wrap(case.model_report, 70, indent=2))
 
     if case.truth:
         verdict = "CORRECT" if case.conclusion and case.conclusion["hypothesis_id"] == case.truth else "WRONG"

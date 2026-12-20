@@ -56,6 +56,10 @@ class Investigation:
     fallback: str | None = None                   # why the scripted investigator took over
     model: str = ""                               # the model's name, model-driven runs only
     replies: dict[str, int] = field(default_factory=dict)   # reply origin (live | cache) -> count
+    # Plan-then-test runs only: the ranked hypotheses with every score component,
+    # and the operator report the model wrote from the tool results.
+    plan: list[dict] = field(default_factory=list)
+    model_report: str = ""
     _comparator: Comparator | None = None
 
     # ------------------------------------------------------------------ #

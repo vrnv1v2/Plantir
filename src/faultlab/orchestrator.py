@@ -4,8 +4,13 @@ Two ways to drive the same tools:
 
     scripted   a fixed procedure, no model involved. Reproducible, free, and the
                control condition the evaluation compares against.
-    agent      a model chooses the next tool each step, inside the registry's
-               enforcement. Falls back to scripted if the model is unavailable.
+    agent      plan-then-test: the model proposes five hypotheses in one call,
+               code ranks them and tests the top three, code decides; the model
+               may then propose a new cause and writes the report. At most three
+               model calls.
+    stepwise   a model chooses the next tool each step, inside the registry's
+               enforcement.
+    Both model-driven modes fall back to scripted if the model is unavailable.
 
 Both produce the same `Investigation`, so the report, the evaluation and the UI
 do not care which one ran. That is the point: the model is a component you can
@@ -335,6 +340,392 @@ def _hand_over(case: Investigation, ctx: ToolContext, why: str, on_step) -> Inve
 
 
 # --------------------------------------------------------------------------- #
+# Plan-then-test agent: the model proposes, code ranks, tests and decides.
+# --------------------------------------------------------------------------- #
+TOP_K = 3                     # hypotheses tested in the sandbox
+N_HYPOTHESES = 5              # hypotheses the model is asked for
+SECOND_ROUND = False          # if all TOP_K fail, also test the rest of the five before deciding
+PLAN_CALLS = 3                # generate, new cause (only if nothing fits), report
+# The order in which the five are tested. Each component is scaled to 0-1:
+#   model       (6 - the model's rank) / 5; 0 for a fault code added to make up the five
+#   classifier  the xgboost probability for the fault (tools/classify.py)
+#   literature  the literature prior (tools/knowledge.literature_prior) over the largest of the five
+#   watch       share of the alarm's top 6 readings on the fault's watch list (catalog.watch)
+# They decide only what is tested first. The verdict is the fit against the
+# cutoff (_verdict), whatever the order said.
+PLAN_WEIGHTS = {"model": 0.40, "classifier": 0.30, "literature": 0.15, "watch": 0.15}
+
+
+class _ModelFailed(Exception):
+    """A plan call failed: the reason, worded for the report."""
+
+
+def investigate_plan_then_test(case: Investigation, ctx: ToolContext, provider: Provider, *,
+                               top_k: int = TOP_K, second_round: bool = SECOND_ROUND,
+                               on_step=None, on_think=None) -> Investigation:
+    """At most three model calls; code ranks, tests and decides.
+
+    1. Code reads the alarm, runs the physics checks, the classifier and a
+       literature search. The model proposes five known faults, each with a
+       reason and a quote. Code drops unknown ids and duplicates and makes up
+       the five from the classifier's ranking.
+    2. Code proposes all five (verified quotes; a model quote that fails falls
+       back to the best retrieved passage, and says so), screens them with the
+       physics checks, ranks them by PLAN_WEIGHTS and tests the top `top_k`
+       testable ones. A fault ruled out by physics is never tested.
+    3. Code decides (_verdict). If nothing fits, the model proposes a new cause
+       and code tests its predictions. The model writes the report from the
+       tool results; code calls recommend_actions.
+
+    Any model error or unusable reply before the verdict hands the case to the
+    scripted investigator; after it, the verdict stands and only the model's
+    remaining steps are skipped. Either way the report says so.
+    """
+    from faultlab.agents import PLAN_GENERATE, PLAN_NEW_CAUSE, PLAN_REPORT, PLAN_SYSTEM
+    from faultlab.llm.provider import model_label
+
+    if not (case.alarm and case.alarm.fired):
+        case.note("detect", "No alarm: the plant is operating normally. Nothing to investigate.")
+        return case
+    ctx.allowed = None                    # the model calls no tools here; code does
+    case.model = model_label(provider)
+    calls = {"n": 0}
+
+    def code_call(name: str, **kw) -> dict:
+        result = execute_tool(name, kw, ctx)
+        if on_step is not None:
+            on_step(name, result, case)
+        return result
+
+    def ask(tool: str, prompt: str) -> tuple[dict, dict]:
+        calls["n"] += 1
+        n = calls["n"]
+        if on_think is not None:
+            on_think(n, PLAN_CALLS)
+        started = time.perf_counter()
+        reply = provider.complete(prompt, system=PLAN_SYSTEM, max_tokens=MAX_TOKENS_PER_CALL, temperature=0.0)
+        latency = round(time.perf_counter() - started, 2)
+        case.tokens += int(reply.tokens or 0)
+        if reply.error or not reply.text.strip():
+            raise _ModelFailed(f"model error at call {n} ({tool}): {reply.error or 'empty reply'}")
+        origin = getattr(reply, "origin", "live")
+        case.replies[origin] = case.replies.get(origin, 0) + 1
+        payload = reply.json()
+        step = {"call": n, "tool": tool, "input": {}, "reason": "", "ok": isinstance(payload, dict),
+                "result": "", "by": "model", "latency_s": latency, "tokens": int(reply.tokens or 0),
+                "origin": origin, "live_error": getattr(reply, "live_error", None), "raw": reply.text[:4000]}
+        case.agent_steps.append(step)
+        if not isinstance(payload, dict):
+            why = f"invalid model output at call {n} ({tool}): not one JSON object"
+            step["result"] = why
+            if on_step is not None:
+                on_step(tool, {"ok": False, "error": {"message": why}}, case)
+            raise _ModelFailed(why)
+        return payload, step
+
+    def emit(step: dict, data: dict, reason: str) -> None:
+        step["reason"] = reason[:400]
+        step["result"] = json.dumps(data, default=str)[:RESULT_CHARS]
+        case.note("agent", f"{step['tool']}: {reason}", tool=step["tool"], ok=step["ok"])
+        if on_step is not None:
+            on_step(step["tool"], {"ok": True, "data": data} if step["ok"]
+                    else {"ok": False, "error": {"message": reason}}, case)
+
+    # ---- a. what code reads before the model says anything -------------------
+    code_call("run_physics_checks")
+    alarm = code_call("get_alarm").get("data") or {}
+    cls = code_call("classify")
+    ranking = cls["data"]["ranking"] if cls.get("ok") and cls["data"].get("available") else []
+    query = " ".join(r["name"] for r in alarm.get("top_readings", [])[:4])
+    lit = code_call("search_literature", query=query, k=8)
+    passages = lit["data"]["passages"] if lit.get("ok") else []
+    listed = code_call("list_mechanisms")
+    mechs = {m["id"]: m for m in (listed.get("data") or {}).get("mechanisms", [])}
+
+    # ---- b. model call 1: five hypotheses ------------------------------------
+    try:
+        payload, step = ask("plan:generate", PLAN_GENERATE.format(
+            alarm=_alarm_text(alarm), physics=_physics_text(case), classifier=_classifier_text(ranking),
+            passages=_passages_text(passages), faults=_faults_text(mechs.values())))
+        items = payload.get("hypotheses")
+        if not isinstance(items, list):
+            step["ok"] = False
+            emit(step, {}, "The reply had no list of hypotheses.")
+            raise _ModelFailed("invalid model output at call 1 (plan:generate): no list of hypotheses")
+    except _ModelFailed as exc:
+        return _hand_over(case, ctx, str(exc), on_step)
+    hyps, dropped = _clean_hypotheses(case, items, mechs, ranking)
+    emit(step, {"hypotheses": hyps, "dropped": dropped},
+         "Proposed " + ", ".join(h["id"] for h in hyps if h["added"] == "model")
+         + (f"; dropped {', '.join(map(str, dropped))}" if dropped else ""))
+
+    # ---- c. code proposes all five, screens them, ranks them -----------------
+    for h in hyps:
+        _propose(case, h, mechs[h["id"]], code_call)
+    code_call("screen_hypotheses")
+    case.plan = _rank(case, hyps, ranking, alarm)
+    will_test = [h["id"] for h in case.plan if h["testable"]][:top_k]
+    case.agent_steps.append({"call": calls["n"], "tool": "plan:rank", "input": {}, "ok": True, "by": "code",
+                             "reason": f"Ranked the five by {_weights_text(case.plan)}; testing "
+                                       f"{', '.join(will_test) or 'none'}.",
+                             "result": json.dumps([{k: h[k] for k in ("id", "score")} for h in case.plan])})
+    if on_step is not None:
+        on_step("plan:rank", {"ok": True, "data": {"ranked": case.plan, "weights": PLAN_WEIGHTS,
+                                                    "will_test": will_test}}, case)
+
+    # ---- d. code tests the top k ---------------------------------------------
+    from faultlab.science.abstain import cutoff
+
+    def test(h: dict) -> None:
+        r = code_call("run_experiment", hypothesis_id=h["id"])
+        fit = case.fits.get(h["id"])
+        h["status"] = "tested" if r.get("ok") and fit else "test refused"
+        if fit:
+            h["fit"] = round(fit.rmse_sigma, 3)
+
+    for h in [h for h in case.plan if h["testable"]][:top_k]:
+        test(h)
+    cut = cutoff(case)
+    if second_round and case.fits and all(f.rmse_sigma > cut for f in case.fits.values()):
+        for h in case.plan:
+            if h["testable"] and h["status"] == "proposed, not tested":
+                h["second_round"] = True
+                test(h)
+    for h in case.plan:
+        if "fit" in h:
+            h["passes"] = h["fit"] <= cut
+    if not case.fits:
+        return _hand_over(case, ctx, "no proposed hypothesis could be tested", on_step)
+
+    # ---- e. code decides -----------------------------------------------------
+    _verdict(case, code_call)
+    if not (case.conclusion or case.unknown):
+        return _hand_over(case, ctx, "code could not reach a verdict from the tests", on_step)
+
+    try:
+        # ---- f. model call 2: a new cause, only if nothing known fits ---------
+        if case.unknown and not case.conclusion:
+            payload, step = ask("plan:new_cause", PLAN_NEW_CAUSE.format(
+                alarm=_alarm_text(alarm), physics=_physics_text(case), cutoff=cut,
+                tested=_tested_text(case), readings=_readings_text(case), areas=", ".join(_areas())))
+            args = {k: payload.get(k) for k in ("plant_area", "cause", "reasoning", "predictions")}
+            res = code_call("propose_new_cause", **args)
+            if not res.get("ok"):
+                step["ok"] = False
+                why = (res.get("error") or {}).get("message", "refused")
+                emit(step, {}, f"The proposed new cause was refused: {why[:200]}")
+                raise _ModelFailed(f"invalid model output at call 2 (plan:new_cause): {why[:200]}")
+            emit(step, {"plant_area": args["plant_area"], "cause": args["cause"],
+                        "predictions": args["predictions"]}, str(args.get("reasoning") or ""))
+            code_call("test_predictions")
+
+        # ---- g. model call 3: the operator report, from the tool results -----
+        payload, step = ask("plan:report", PLAN_REPORT.format(results=_results_text(case, cut)))
+        text = payload.get("report")
+        if not isinstance(text, str) or not text.strip():
+            step["ok"] = False
+            emit(step, {}, "The reply had no report text.")
+            raise _ModelFailed(f"invalid model output at call {calls['n']} (plan:report): no report text")
+        case.model_report = text.strip()[:2000]
+        emit(step, {"report": case.model_report}, "Wrote the operator report from the tool results.")
+    except _ModelFailed as exc:
+        return _finish_after_verdict(case, str(exc), code_call)
+
+    _recommend(case, code_call)
+    case.note("agent", f"The model used {case.tokens} tokens over {calls['n']} calls.", tokens=case.tokens)
+    return case
+
+
+def _finish_after_verdict(case: Investigation, why: str, code_call) -> Investigation:
+    """A model call failed after code had decided: the verdict stands, the model's
+    remaining steps are skipped, and what is left for code (the actions) is done."""
+    case.fallback = why
+    case.note("agent", f"{why}. The verdict, decided by code, stands; the model's remaining steps "
+                       "were skipped and the scripted investigator finished the case.")
+    _recommend(case, code_call)
+    return case
+
+
+def _recommend(case: Investigation, code_call) -> None:
+    result = code_call("recommend_actions")
+    ok = bool(result.get("ok"))
+    case.agent_steps.append({"call": len([s for s in case.agent_steps if s.get("by") == "model"]),
+                             "tool": "recommend_actions", "input": {}, "ok": ok, "by": "code",
+                             "reason": "Code asks for the recommended actions once the verdict is in.",
+                             "result": json.dumps(result.get("data") if ok else result.get("error"),
+                                                  default=str)[:RESULT_CHARS]})
+
+
+def _clean_hypotheses(case: Investigation, items: list, mechs: dict, ranking: list) -> tuple[list[dict], list]:
+    """The model's proposals, valid ids only, no repeats, made up to five by code."""
+    from faultlab.tools.knowledge import literature_prior
+
+    def rank_of(i_item):
+        i, it = i_item
+        r = it.get("rank") if isinstance(it, dict) else None
+        return (r if isinstance(r, int) else 99, i)
+
+    hyps, dropped, seen = [], [], set()
+    for _, it in sorted(enumerate(items), key=rank_of):
+        hid = it.get("id") if isinstance(it, dict) else None
+        if hid not in mechs or hid in seen or len(hyps) >= N_HYPOTHESES:
+            dropped.append(hid if isinstance(hid, str) else str(it)[:40])
+            continue
+        seen.add(hid)
+        hyps.append({"id": hid, "model_rank": len(hyps) + 1, "added": "model",
+                     "reason": str(it.get("reason") or "")[:400],
+                     "source_id": str(it.get("source_id") or ""), "quote": str(it.get("quote") or "")})
+    by_literature = sorted(mechs, key=lambda m: -literature_prior(case, m)[0])
+    for hid in [r["fault"] for r in ranking if r["fault"] in mechs] + by_literature:
+        if len(hyps) >= N_HYPOTHESES:
+            break
+        if hid in seen:
+            continue
+        seen.add(hid)
+        hyps.append({"id": hid, "model_rank": None, "added": "code", "source_id": "", "quote": "",
+                     "reason": "Added by code to make up five: next in the classifier's ranking"
+                               + ("" if any(r["fault"] == hid for r in ranking) else " (or the literature's)")
+                               + "."})
+    return hyps, dropped
+
+
+def _propose(case: Investigation, h: dict, mech: dict, code_call) -> None:
+    """propose_hypothesis with the model's quote, else the best retrieved passage that verifies."""
+    from faultlab.plant.catalog import literature_query
+
+    base = {"id": h["id"], "mechanism": mech["label"], "kind": mech.get("kind", "process"),
+            "prediction": f"The evidence window should match recorded or simulated runs of "
+                          f"{mech['label'].lower()}."}
+    if h["source_id"] and h["quote"]:
+        r = code_call("propose_hypothesis", **base, source_id=h["source_id"], quote=h["quote"])
+        if r.get("ok"):
+            h["quote_source"] = "model"
+            return
+        h["quote_problem"] = (r.get("error") or {}).get("message", "refused")[:200]
+    for hit in case.corpus.search(literature_query(case.plant, h["id"]), k=3):
+        r = code_call("propose_hypothesis", **base, source_id=hit.doc_id, quote=hit.text[:150])
+        if r.get("ok"):
+            h.update(quote_source="retrieved", source_id=hit.doc_id, quote=hit.text[:150])
+            return
+    h["quote_source"] = None
+    h["skipped_reason"] = "no quote that verifies: the hypothesis could not be proposed"
+
+
+def _rank(case: Investigation, hyps: list[dict], ranking: list, alarm: dict) -> list[dict]:
+    """Score each of the five on PLAN_WEIGHTS; ruled out or unproposed faults go last, untested."""
+    from faultlab.plant.catalog import watch
+    from faultlab.tools.knowledge import literature_prior
+
+    probs = {r["fault"]: float(r["probability"]) for r in ranking}
+    weights = dict(PLAN_WEIGHTS)
+    if not ranking:                      # no classifier: its weight is shared out in proportion
+        weights.pop("classifier")
+        total = sum(weights.values())
+        weights = {k: v / total for k, v in weights.items()}
+    priors = {h["id"]: (case.hypotheses[h["id"]].prior if h["id"] in case.hypotheses
+                        else literature_prior(case, h["id"])[0]) for h in hyps}
+    top_prior = max(priors.values()) or 1.0
+    blamed = set(dict(case.alarm.top_variables(6)).keys()) if case.alarm else set()
+    units = watch(case.plant)
+    out = []
+    for h in hyps:
+        comps = {"model": (6 - h["model_rank"]) / 5 if h["model_rank"] else 0.0,
+                 "classifier": probs.get(h["id"], 0.0),
+                 "literature": priors[h["id"]] / top_prior,
+                 "watch": len(blamed & units.get(h["id"], set())) / len(blamed) if blamed else 0.0}
+        ruled = case.belief.rejected.get(h["id"])
+        proposed = h["id"] in case.hypotheses
+        out.append({**h, "components": {k: round(v, 3) for k, v in comps.items()},
+                    "weights": {k: round(v, 3) for k, v in weights.items()},
+                    "score": round(sum(weights[k] * comps[k] for k in weights), 4),
+                    "ruled_out": ruled.split(": ", 1)[-1] if ruled else None,
+                    "testable": proposed and not ruled,
+                    "status": ("ruled out by physics" if ruled else
+                               "could not be proposed" if not proposed else "proposed, not tested")})
+    out.sort(key=lambda h: (not h["testable"], -h["score"]))
+    for i, h in enumerate(out, 1):
+        h["order"] = i
+    return out
+
+
+def _weights_text(plan: list[dict]) -> str:
+    w = plan[0]["weights"] if plan else PLAN_WEIGHTS
+    return " + ".join(f"{v:.2f} {k}" for k, v in w.items())
+
+
+def _alarm_text(alarm: dict) -> str:
+    lines = [f"Alarm at {alarm.get('alarm_hours', 0):.2f} h. The readings that moved most (at the alarm "
+             "moment: direction and size in sigma of normal; over the one-hour evidence window: mean in "
+             "sigma, spread as a multiple of normal):"]
+    for r in alarm.get("top_readings", []):
+        mean = r.get("window_mean_sigma")
+        spread = r.get("window_spread_ratio")
+        lines.append(f"- {r['variable']} ({r['name']}, {r.get('unit', '')}): {r['direction']} "
+                     f"{r['size_sigma']:.1f} sigma at the alarm"
+                     + (f"; window mean {mean:+.1f}" if mean is not None else "")
+                     + (f", spread {spread:.1f}x" if spread is not None else ""))
+    return "\n".join(lines)
+
+
+def _physics_text(case: Investigation) -> str:
+    return "\n".join(f"- {c.name.replace('_', ' ')}: {c.status}. {c.message}" for c in case.checks) or "(none)"
+
+
+def _classifier_text(ranking: list) -> str:
+    return "\n".join(f"- {r['fault']} ({r['label']}): {r['probability']:.2f}" for r in ranking[:7]) \
+        or "(not available)"
+
+
+def _passages_text(passages: list) -> str:
+    return "\n".join(f"[{p['source_id']}] {p['title']}: {p['text']}" for p in passages) or "(none found)"
+
+
+def _faults_text(mechs) -> str:
+    return "\n".join(f"- {m['id']}: {m['label']}" + (f" ({m['type']})" if m.get("type") else "")
+                     + (f". {m['description']}" if m.get("description") else "") for m in mechs)
+
+
+def _tested_text(case: Investigation) -> str:
+    lines = [f"- {h['id']} ({case.hypotheses[h['id']].mechanism}): fit {h['fit']:.2f} sigma"
+             for h in case.plan if "fit" in h]
+    lines += [f"- {h['id']}: ruled out by physics ({h['ruled_out']})" for h in case.plan if h["ruled_out"]]
+    return "\n".join(lines)
+
+
+def _readings_text(case: Investigation) -> str:
+    from faultlab.plant.dictionary import describe
+
+    return "\n".join(f"- {k}: {describe(k)}" for k in case.observed.columns)
+
+
+def _areas() -> list[str]:
+    import typing
+
+    from faultlab.tools.unknown import NewCauseArgs
+
+    return list(typing.get_args(NewCauseArgs.model_fields["plant_area"].annotation))
+
+
+def _results_text(case: Investigation, cut: float) -> str:
+    if case.conclusion:
+        verdict = f"Verdict (code): {case.conclusion['hypothesis_id']} - tested and within the cutoff."
+    else:
+        verdict = "Verdict (code): no known mechanism fits - every tested known fault is past the cutoff."
+    lines = [verdict, f"Cutoff: {cut:.2f} sigma.", "Tested:", _tested_text(case), "Physics checks:",
+             _physics_text(case)]
+    for h in case.plan:
+        if h["status"] == "proposed, not tested":
+            lines.append(f"Proposed, not tested: {h['id']}.")
+    nc = case.new_cause or {}
+    if nc.get("test"):
+        rows = nc["test"]["predictions"]
+        lines.append(f"Proposed new cause ({nc['plant_area']}): {nc['cause']}. "
+                     f"{sum(r['held'] for r in rows)} of {len(rows)} predictions held:")
+        lines += [f"- {r['variable']} {r['direction']}: {'held' if r['held'] else 'did not hold'}" for r in rows]
+    return "\n".join(lines)
+
+
+# --------------------------------------------------------------------------- #
 def investigate(
     observed: pd.DataFrame,
     monitor: PCAMonitor,
@@ -348,11 +739,14 @@ def investigate(
     approvals: set[str] | None = None,
     on_step=None,
     on_think=None,
+    second_round: bool = SECOND_ROUND,
 ) -> Investigation:
     """Investigate one anomaly.
 
-    mode: "scripted" (no model), "agent" (model drives), or "auto" (agent when a
-    provider is configured, scripted otherwise).
+    mode: "scripted" (no model); "agent" (plan-then-test: the model proposes five
+    hypotheses, code ranks them and tests the top three); "stepwise" (the model
+    picks each tool, up to MAX_TOOL_CALLS); "auto" (agent when a provider is
+    configured, scripted otherwise).
     on_step: optional callback(tool_name, result, case) after every tool call,
     so a screen can show the belief moving. It observes; it cannot change a call.
     """
@@ -363,8 +757,11 @@ def investigate(
     provider = provider or make_provider()
     use_agent = mode == "agent" or (mode == "auto" and getattr(provider, "name", "offline") != "offline")
 
-    if use_agent:
+    if mode == "stepwise":
         investigate_with_agent(case, ctx, provider, on_step=on_step, on_think=on_think)
+    elif use_agent:
+        investigate_plan_then_test(case, ctx, provider, second_round=second_round,
+                                   on_step=on_step, on_think=on_think)
     else:
         investigate_scripted(case, ctx, on_step=on_step)
     case.audit_log = ctx.audit_log  # type: ignore[attr-defined]

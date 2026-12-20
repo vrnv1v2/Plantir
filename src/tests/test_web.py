@@ -189,7 +189,7 @@ EXPECT = {"known": "known", "hidden": "unknown", "lookalike": "unknown"}
 
 
 @pytest.mark.parametrize("demo", ["known", "hidden", "lookalike"])
-@pytest.mark.parametrize("mode", ["agent", "scripted"])
+@pytest.mark.parametrize("mode", ["stepwise", "scripted"])
 def test_demos_run_in_both_modes(base, monkeypatch, demo, mode):
     monkeypatch.setattr(web, "PROVIDER_FACTORY", lambda: MockProvider(replies=SCRIPTS[demo]()))
     job, events, res = _run(base, {"demo": demo, "mode": mode})
@@ -203,7 +203,7 @@ def test_demos_run_in_both_modes(base, monkeypatch, demo, mode):
     if demo == "lookalike":
         idv4 = [t for t in fl["tested"] if t["id"] == "idv4"]
         assert idv4 and idv4[0]["ruled_out"] and "physics" in idv4[0]["why"]
-    if mode == "agent":
+    if mode == "stepwise":
         model_steps = [e for e in events if e.get("by") == "model"]
         assert model_steps and all(e["reason"] and e["tool"] for e in model_steps)
         assert any(e.get("by") == "code" and e["tool"] == "run_physics_checks" for e in events)
@@ -231,7 +231,7 @@ def test_demos_run_in_both_modes(base, monkeypatch, demo, mode):
 @pytest.mark.parametrize("demo,xgb_right", [("known", True), ("hidden", False)])
 def test_panel_shows_both_sides_and_reveal_marks_them(base, monkeypatch, demo, xgb_right):
     monkeypatch.setattr(web, "PROVIDER_FACTORY", lambda: MockProvider(replies=SCRIPTS[demo]()))
-    job, _, res = _run(base, {"demo": demo, "mode": "agent"})
+    job, _, res = _run(base, {"demo": demo, "mode": "stepwise"})
     assert res["classifier"]["fault"] and 0 < res["classifier"]["probability"] <= 1
     assert res["faultlab"]["verdict"] == EXPECT[demo]
     r = _get(f"{base}/api/reveal?job={job}")
@@ -278,7 +278,7 @@ def test_options_default_to_scripted_without_a_model(base):
 
 def test_a_model_that_fails_mid_case_is_finished_by_the_scripted_investigator(base, monkeypatch):
     monkeypatch.setattr(web, "PROVIDER_FACTORY", lambda: MockProvider(replies=SCRIPTS["known"]()[:3]))
-    _, events, res = _run(base, {"demo": "known", "mode": "agent"})
+    _, events, res = _run(base, {"demo": "known", "mode": "stepwise"})
     assert res["fallback"] and "model error" in res["fallback"]
     assert res["fallback_title"] == "Model unavailable, finished by the scripted investigator"
     assert [e for e in events if e["kind"] == "fallback"]
@@ -287,7 +287,7 @@ def test_a_model_that_fails_mid_case_is_finished_by_the_scripted_investigator(ba
 
 def test_agent_mode_streams_each_model_call(base, monkeypatch):
     monkeypatch.setattr(web, "PROVIDER_FACTORY", lambda: MockProvider(replies=SCRIPTS["known"]()))
-    _, events, res = _run(base, {"demo": "known", "mode": "agent"})
+    _, events, res = _run(base, {"demo": "known", "mode": "stepwise"})
     assert any(e.get("badge") == "Live: mock" for e in events)
     thinking = [e for e in events if e["kind"] == "thinking"]
     steps = [e for e in events if e.get("by") == "model"]
@@ -304,9 +304,9 @@ def test_a_failed_live_call_is_replayed_and_marked(base, monkeypatch, tmp_path):
 
     monkeypatch.setattr(web, "PROVIDER_FACTORY",
                         lambda: CachingProvider(MockProvider(replies=SCRIPTS["known"]()), tmp_path))
-    _run(base, {"demo": "known", "mode": "agent"})
+    _run(base, {"demo": "known", "mode": "stepwise"})
     monkeypatch.setattr(web, "PROVIDER_FACTORY", lambda: ReplayOnFailureProvider(OfflineProvider(), tmp_path))
-    _, events, res = _run(base, {"demo": "known", "mode": "agent"})
+    _, events, res = _run(base, {"demo": "known", "mode": "stepwise"})
     steps = [e for e in events if e.get("by") == "model"]
     assert steps and all(e["origin"] == "cache" and e["live_error"] == "offline" for e in steps)
     assert res["fallback"] is None and res["model_source"] == "replayed from cache"
@@ -319,10 +319,10 @@ def test_each_demo_replays_its_own_recordings(base, monkeypatch, tmp_path):
     for demo in ("known", "hidden"):
         monkeypatch.setattr(web, "PROVIDER_FACTORY",
                             lambda d=demo: CachingProvider(MockProvider(replies=SCRIPTS[d]()), tmp_path))
-        _run(base, {"demo": demo, "mode": "agent"})
+        _run(base, {"demo": demo, "mode": "stepwise"})
     monkeypatch.setattr(web, "PROVIDER_FACTORY", lambda: ReplayOnFailureProvider(OfflineProvider(), tmp_path))
     for demo in ("known", "hidden"):
-        _, events, res = _run(base, {"demo": demo, "mode": "agent"})
+        _, events, res = _run(base, {"demo": demo, "mode": "stepwise"})
         steps = [e for e in events if e.get("by") == "model"]
         assert steps and all(e["origin"] == "cache" for e in steps), demo
         assert res["fallback"] is None, demo

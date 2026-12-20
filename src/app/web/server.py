@@ -279,7 +279,7 @@ class Job:
                 simulator = LocalPlantSimulator(hours=24.0, onset_hours=8.0)
 
             provider = case_cache(PROVIDER_FACTORY(), case_name(self.plant, self.fault, self.run)) \
-                if self.mode == "agent" else None
+                if self.mode in ("agent", "stepwise") else None
             self.model = model_label(provider) if provider else ""
             if provider is not None:
                 cached = isinstance(provider, CachingProvider)
@@ -642,7 +642,7 @@ class Job:
         return self.scrub({
             "plant": plant, "plant_name": PLANT_NAMES[plant], "recorded": recorded,
             "mode": self.mode, "model": self.model, "badge": self.badge,
-            "model_source": case.model_source if self.mode == "agent" else "scripted (no model)",
+            "model_source": case.model_source if self.mode in ("agent", "stepwise") else "scripted (no model)",
             "fallback": case.fallback,
             "fallback_title": FALLBACK_TITLE if case.fallback else None,
             "classifier": self._classifier_panel(), "faultlab": self._faultlab_panel(threshold),
@@ -826,7 +826,7 @@ def preview(demo_id: str) -> dict:
 
 def new_job(body: dict) -> Job:
     mode = body.get("mode") or model_status()["default"]
-    if mode not in ("agent", "scripted"):
+    if mode not in ("agent", "stepwise", "scripted"):
         raise ValueError("mode is agent or scripted")
     if body.get("demo") is not None:
         demo = DEMOS.get(body["demo"])

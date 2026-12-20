@@ -126,7 +126,8 @@ def main() -> int:
     ap.add_argument("--seed", type=int, default=99)
     ap.add_argument("--hours", type=float, default=24.0)
     ap.add_argument("--onset", type=float, default=8.0)
-    ap.add_argument("--mode", choices=["auto", "scripted", "agent"], default="auto")
+    ap.add_argument("--mode", choices=["auto", "scripted", "agent", "stepwise"], default="auto",
+                    help="agent: plan-then-test (5 hypotheses, top 3 tested); stepwise: the model picks each tool")
     ap.add_argument("--hide-truth", action="store_true", help="do not print whether it was right")
     ap.add_argument("--quiet", action="store_true", help="conclusion only")
     ap.add_argument("--list", action="store_true", help="list the mechanisms and exit")
