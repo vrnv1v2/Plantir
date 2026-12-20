@@ -6,7 +6,8 @@ It lives in app/web/ rather than app/ because app/operator.py (the Streamlit
 screen) would shadow Python's own `operator` module for any script started
 from app/.
 
-No dependencies beyond FaultLab's own: it listens on 127.0.0.1 only. The page
+No dependencies beyond FaultLab's own. It listens on 0.0.0.0 so a host such as
+Railway can reach it, on the port in $PORT when that is set (else 8600). The page
 asks for a case and a mode, Agent (a language model picks each tool, from .env)
 or Scripted (no model); the server runs the investigation in a background thread,
 and every tool call becomes a timeline event the page replays step by step. With
@@ -23,6 +24,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import random
 import re
 import sys
@@ -978,15 +980,18 @@ class Handler(BaseHTTPRequestHandler):
         self._send(404, {"error": "not found"})
 
 
-def serve(port: int = 8600) -> ThreadingHTTPServer:
-    return ThreadingHTTPServer(("127.0.0.1", port), Handler)
+def serve(port: int = 8600, host: str = "0.0.0.0") -> ThreadingHTTPServer:
+    # 0.0.0.0 so a deployment host (Railway) can route to it; it also answers on 127.0.0.1.
+    return ThreadingHTTPServer((host, port), Handler)
 
 
 def main() -> int:
     ap = argparse.ArgumentParser(description="FaultLab in the browser.")
-    ap.add_argument("--port", type=int, default=8600)
+    ap.add_argument("--port", type=int, default=int(os.environ.get("PORT", 8600)),
+                    help="default: $PORT if set (Railway sets it), else 8600")
+    ap.add_argument("--host", default="0.0.0.0")
     args = ap.parse_args()
-    server = serve(args.port)
+    server = serve(args.port, args.host)
     RES.warm_up()
     print(f"FaultLab is running at http://127.0.0.1:{args.port}   (Ctrl+C to stop)")
     print("Preparing both plants in the background (about half a minute)...")
