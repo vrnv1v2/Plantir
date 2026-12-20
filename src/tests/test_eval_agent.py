@@ -71,3 +71,4 @@ def test_agent_score_is_its_own_conclusion(suite):
     ])
     out = ev.method_agent(s, observed, "idv6", s.candidates, provider, threshold)
     assert out.predicted == "idv6" and out.extra["handed_over"] is False and out.experiments == 1
+
