@@ -164,4 +164,18 @@ def test_agent_mode_is_plan_then_test(tep):
     case = investigate(tep.sim.load_case("idv4", 1), tep.monitor, tep.baseline, mode="agent",
                        provider=MockProvider(replies=[_five("idv4", "idv14", "idv10", "idv2", "idv6"), REPORT]),
                        simulator=tep.sim, corpus=tep.corpus)
-    assert case.plan and case.agent_steps[0]["tool"] == "plan:generate"
+    model = [s["tool"] for s in case.agent_steps if s["by"] == "model"]
+    assert case.plan and model == ["plan:generate", "plan:report"]
+    # The code's steps are in the record too: the sandbox tests sit between the model's calls.
+    tools = [s["tool"] for s in case.agent_steps]
+    assert tools.index("plan:generate") < tools.index("run_experiment") < tools.index("plan:report")
+
+
+def test_the_generate_prompt_sets_each_source_id_apart(tep):
+    # Run together with the title ("[id] title: text"), a model copied both as the source_id
+    # and no quote verified. Each id now sits on its own line, as the document's own id.
+    _, _, model = _run(tep, "idv4", 1, [_five("idv4", "idv14", "idv10", "idv2", "idv6"), REPORT])
+    prompt = str(model.calls[0])
+    ids = [line.split("source_id: ", 1)[1].strip() for line in prompt.splitlines() if "- source_id: " in line]
+    assert ids and all(tep.corpus.get(i) for i in ids)
+    assert "\nKnown faults" in prompt and "idv7" not in prompt.lower()

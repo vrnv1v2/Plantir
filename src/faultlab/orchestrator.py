@@ -356,6 +356,11 @@ PLAN_CALLS = 3                # generate, new cause (only if nothing fits), repo
 PLAN_WEIGHTS = {"model": 0.40, "classifier": 0.30, "literature": 0.15, "watch": 0.15}
 
 
+# The code's tool calls kept in case.agent_steps (by "code") in plan-then-test runs.
+_PLAN_TRACED = {"get_alarm", "classify", "search_literature", "propose_hypothesis", "screen_hypotheses",
+                "run_experiment", "conclude", "declare_unknown", "propose_new_cause", "test_predictions"}
+
+
 class _ModelFailed(Exception):
     """A plan call failed: the reason, worded for the report."""
 
@@ -393,6 +398,13 @@ def investigate_plan_then_test(case: Investigation, ctx: ToolContext, provider: 
 
     def code_call(name: str, **kw) -> dict:
         result = execute_tool(name, kw, ctx)
+        if name in _PLAN_TRACED:
+            # The code's own steps sit in the record beside the model's, so a report,
+            # a trace and the replay show the whole investigation, not only the model's part.
+            ok = bool(result.get("ok"))
+            case.agent_steps.append({"call": calls["n"], "tool": name, "input": kw, "ok": ok, "by": "code",
+                                     "reason": "", "result": json.dumps(result.get("data") if ok else
+                                                                        result.get("error"), default=str)[:RESULT_CHARS]})
         if on_step is not None:
             on_step(name, result, case)
         return result
@@ -677,7 +689,9 @@ def _classifier_text(ranking: list) -> str:
 
 
 def _passages_text(passages: list) -> str:
-    return "\n".join(f"[{p['source_id']}] {p['title']}: {p['text']}" for p in passages) or "(none found)"
+    # source_id on a line of its own: run together with the title, models copied both as the id.
+    return "\n".join(f"- source_id: {p['source_id']}\n  title: {p['title']}\n  text: {p['text']}"
+                     for p in passages) or "(none found)"
 
 
 def _faults_text(mechs) -> str:
