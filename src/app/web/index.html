@@ -5,10 +5,6 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>FaultLab investigation demo</title>
 <meta name="claude:search" content="An animated, playful walkthrough of an AI fault investigation on a chemical plant. Pick a recorded run, play its timeline from normal (green) into the fault (red), and the page scrolls down through each stage: abnormal readings, a literature search with a scientist running between bookshelf and whiteboard, three sandboxes where cartoon scientists type at laptops beside live terminals, a sigma comparison at a chalkboard, and a final report with label, reasons and actions.">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Fredoka:wght@500;600&display=swap" rel="stylesheet">
-<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Mono:wght@400;600&display=swap" rel="stylesheet">
 <style>
 :root{color-scheme:light dark;
   --bg:light-dark(#ffffff,#121519);--panel:light-dark(#d5dbe0,#1d2227);--card:light-dark(#ffffff,#1b2027);
@@ -17,8 +13,8 @@
   --ok:light-dark(#137a41,#45d483);--oksoft:light-dark(#d8f2e3,#183a28);
   --sky:light-dark(#2350d8,#0d1838);--sun:#ffc93c;--wall:light-dark(#e9f0ff,#18233f);--wood:#c98b4e;
   --term:#0d1013;--tbar:#1b2026;--tink:#e6ebef;--tmute:#9aa6b1;--tcode:#a9cbff;--tgood:#5fe39a;--tbad:#ff8278;
-  --body:"Atkinson Hyperlegible",Verdana,system-ui,sans-serif;--disp:Fredoka,"Atkinson Hyperlegible",system-ui,sans-serif;
-  --mono:"Atkinson Hyperlegible Mono",ui-monospace,Consolas,monospace}
+  --body:Aptos,"Segoe UI",system-ui,sans-serif;--disp:"Aptos Display",Aptos,"Segoe UI",system-ui,sans-serif;
+  --mono:"Aptos Mono",Consolas,ui-monospace,monospace}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 html,body{margin:0}
@@ -200,6 +196,11 @@ select.ghost{font-size:18px}
 .doc .dm{font-size:18px}
 .doc q{display:block;border-left:3px solid var(--sun);padding-left:10px;margin-top:6px;font-style:italic}
 .hyps{display:flex;flex-direction:column;gap:8px}
+/* same columns as .boxes, so each hypothesis sits above its sandbox */
+.tests{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:14px}
+.tests .hyp{grid-template-columns:auto minmax(0,1fr) auto;align-content:start;font-size:20px}
+.tests .n{display:grid;place-items:center;width:30px;height:30px;border-radius:50%;background:var(--sun);color:#14181d;font-weight:700}
+.tests .nm{grid-column:1/-1}
 .hyp{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:6px 10px;align-items:center;padding:8px 12px;border-radius:12px;border:3px solid transparent;transition:opacity .5s,border-color .5s,background .5s}
 .hyp code{font-weight:600}
 .hyp .pv{font-variant-numeric:tabular-nums;font-weight:700}
@@ -279,6 +280,8 @@ footer{color:var(--mute);font-size:17px}
 .step .dt{font-size:16px;color:var(--mute)}
 .step .mt{font-size:14px;color:var(--mute);margin-top:2px}
 .step .mt .og{color:var(--red);font-weight:700}
+.step .ct{color:var(--mute);font-weight:600}
+.step .ln{margin:4px 0 0;padding-left:20px;font-size:16px;color:var(--mute)}
 .step details summary{cursor:pointer;font-size:14px;color:var(--sky)}
 .step details pre{white-space:pre-wrap;word-break:break-word;max-height:240px;overflow:auto;font:13px var(--mono);background:var(--soft);padding:8px;border-radius:8px}
 .thinking{display:flex;gap:10px;align-items:center;font-weight:700;color:var(--mute)}
@@ -332,7 +335,7 @@ footer{color:var(--mute);font-size:17px}
 <section class="band top">
   <div class="wrap">
     <h1>FaultLab: live investigation <span class="badge" id="badge" hidden></span></h1>
-    <p class="note">Real data: Tennessee Eastman testing runs (Rieth et al. 2017), 48 h of 3-minute samples, replayed as a live plant; in this dataset the fault is introduced at hour 8. The alarm is the dynamic PCA monitor. In Agent mode a language model chooses each step, live; code runs every tool and makes every numerical decision.</p>
+    <p class="note">Recorded Tennessee Eastman runs, replayed live. The fault starts at hour 8.</p>
     <div class="deck">
       <div class="runs" id="runs"><p>Pick a case</p>
         <div class="engine" id="engine">
@@ -374,28 +377,35 @@ footer{color:var(--mute);font-size:17px}
     <div class="flowgrid">
     <div class="flowmain">
     <article class="stage" id="s0">
-      <div class="sh"><div><h3>Monitor and physics</h3><p class="tool">dynamic PCA on all 52 readings, then <code>run_physics_checks</code></p></div><span class="pill">watching</span></div>
+      <div class="sh"><div><h3>Monitor and physics</h3><p class="tool">dynamic PCA, <code>run_physics_checks</code></p></div><span class="pill">watching</span></div>
       <div class="scene" id="mscene"></div>
+      <div class="body"></div>
+    </article>
+    <div class="wire" data-to="5"></div>
+    <article class="stage" id="s5">
+      <div class="sh"><div><h3>Hypotheses to test</h3><p class="tool">in test order</p></div><span class="pill">waiting</span></div>
+      <p class="idle">The hypotheses picked for the sandboxes.</p>
+      <div class="scene"></div>
       <div class="body"></div>
     </article>
     <div class="wire" data-to="2"></div>
     <article class="stage" id="s2">
-      <div class="sh"><div><h3>Sandboxes</h3><p class="tool"><code>run_experiment</code>, once per hypothesis the agent tests</p></div><span class="pill">waiting</span></div>
-      <p class="idle">Each test compares this case's evidence window with recorded training runs of that fault. A comparison, not a new simulation.</p>
+      <div class="sh"><div><h3>Sandboxes</h3><p class="tool"><code>run_experiment</code></p></div><span class="pill">waiting</span></div>
+      <p class="idle">One test per hypothesis, against recorded runs.</p>
       <div class="scene"></div>
       <div class="body"></div>
     </article>
     <div class="wire" data-to="3"></div>
     <article class="stage" id="s3">
-      <div class="sh"><div><h3>Consolidate</h3><p class="tool">fit in σ against the calibrated cutoff, then <code>conclude</code> or <code>declare_unknown</code></p></div><span class="pill">waiting</span></div>
-      <p class="idle">Code decides: a fault is named only if it was tested and fits within the cutoff. Otherwise: no known mechanism fits.</p>
+      <div class="sh"><div><h3>Consolidate</h3><p class="tool"><code>conclude</code> or <code>declare_unknown</code></p></div><span class="pill">waiting</span></div>
+      <p class="idle">A fault is named only if tested and within the cutoff.</p>
       <div class="scene"></div>
       <div class="body"></div>
     </article>
     <div class="wire" data-to="4"></div>
     <article class="stage" id="s4">
-      <div class="sh"><div><h3>Report</h3><p class="tool"><code>recommend_actions</code>, then classifier vs FaultLab</p></div><span class="pill">waiting</span></div>
-      <p class="idle">The verdict, why, what to do, and how it compares with a classifier that always names a known fault.</p>
+      <div class="sh"><div><h3>Report</h3><p class="tool"><code>recommend_actions</code></p></div><span class="pill">waiting</span></div>
+      <p class="idle">Verdict, reasons and actions.</p>
       <div class="scene"></div>
       <div class="body"></div>
     </article>
@@ -406,13 +416,12 @@ footer{color:var(--mute);font-size:17px}
         <button role="tab" id="tab-hyp" aria-controls="pane-hyp" aria-selected="false">Sources and hypotheses <span class="cnt" hidden></span></button>
       </div>
       <div class="pane" id="pane-log" role="tabpanel" aria-labelledby="tab-log">
-        <p class="tool">Each tool call: what the model asked for, why, and what code returned.</p>
         <div class="log" id="log" role="log"></div>
       </div>
       <div class="pane" id="pane-hyp" role="tabpanel" aria-labelledby="tab-hyp" hidden>
         <article class="stage" id="s1">
           <div class="sh"><p class="tool"><code>search_literature</code>, <code>propose_hypothesis</code></p><span class="pill">waiting</span></div>
-          <p class="idle">When the alarm fires, the agent searches the reading list and proposes known faults, each with a verified quote.</p>
+          <p class="idle">Appears when the alarm fires.</p>
           <div class="scene"></div>
           <div class="body"></div>
         </article>
@@ -433,7 +442,7 @@ const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const runsEl = $('#runs'), tl = $('#tl'), hd = $('#hd'), veil = $('#veil'), al = $('#al'), cv = $('#trend'), cx = cv.getContext('2d');
-const stages = [0, 1, 2, 3, 4].map(k => $('#s' + k)), wires = [...document.querySelectorAll('.wire')];
+const stages = [0, 1, 2, 3, 4, 5].map(k => $('#s' + k)), wires = [...document.querySelectorAll('.wire')];
 const logEl = $('#log'), agentEl = $('#agent');
 
 let OPT = null, DEMOS = [], cur = 0, PRE = null;
@@ -687,7 +696,7 @@ async function select(i) {
   cur = i; PRE = null;
   runsEl.querySelectorAll('.run').forEach((b, j) => b.setAttribute('aria-pressed', j === i));
   t = 0; reset(); setPlaying(false);
-  status('Loading the recorded run and fitting the alarm (the first time takes a few seconds)…');
+  status('Loading…');
   const r = await fetch(`/api/preview?demo=${encodeURIComponent(DEMOS[i].id)}`);
   if (!r.ok) { status('Could not load this case: ' + (await r.json()).error, 'alarm'); return; }
   if (cur !== i) return;
@@ -695,13 +704,13 @@ async function select(i) {
   detectT = PRE.alarm.fired ? PRE.alarm.hours : H;
   al.style.left = (detectT / H * 100) + '%';
   ui();
-  status('Normal operation. Press play, or click the timeline to jump ahead.');
+  status('Press play.');
 }
 
 function reset() {
   gen++; fired = false; busy = false; following = true; scrollTarget = null; lastSeen = null;
   JOB = null; queue = []; polled = 0; finished = false;
-  logEl.innerHTML = '<p class="idle">The model\'s tool calls appear here when the alarm fires.</p>'; logStick = true;
+  logEl.innerHTML = '<p class="idle">Tool calls appear here.</p>'; logStick = true;
   agentEl.classList.remove('on', 'done'); logPill.textContent = 'waiting';
   hypCount.hidden = true; hypCount.textContent = ''; hypPane.scrollTop = 0;
   al.classList.remove('on');
@@ -741,7 +750,7 @@ function draw() {
   const pl = 40, pr = 8, pt = 8, pb = 8;
   const X = tt => pl + tt / H * (w - pl - pr), Y = z => pt + (hi - Math.max(lo, Math.min(hi, z))) / (hi - lo) * (h - pt - pb);
   cx.fillStyle = soft; cx.fillRect(pl, Y(3), w - pl - pr, Y(-3) - Y(3));
-  cx.font = '17px "Atkinson Hyperlegible", Verdana, sans-serif'; cx.textBaseline = 'middle'; cx.fillStyle = mut; cx.textAlign = 'right';
+  cx.font = '17px Aptos, "Segoe UI", system-ui, sans-serif'; cx.textBaseline = 'middle'; cx.fillStyle = mut; cx.textAlign = 'right';
   for (const z of [-3, 0, 3]) cx.fillText((z > 0 ? '+' : z < 0 ? '−' : '') + Math.abs(z) + 'σ', pl - 6, Y(z));
   cx.textAlign = 'left'; cx.fillText('±3σ of normal', pl + 6, Y(3) + 12);
   let n = 0; while (n < hrs.length && hrs[n] <= t) n++;
@@ -753,7 +762,7 @@ function draw() {
   if (n > 8) {
     const ends = PRE.series.map((s, k) => ({ k, y: Y(s.z[Math.min(n - 1, s.z.length - 1)] ?? 0), txt: s.name }));
     if (ends.length > 1 && Math.abs(ends[0].y - ends[1].y) < 20) { const m = (ends[0].y + ends[1].y) / 2, s = ends[0].y <= ends[1].y ? -1 : 1; ends[0].y = m + s * 10; ends[1].y = m - s * 10; }
-    cx.font = '700 17px "Atkinson Hyperlegible", Verdana, sans-serif';
+    cx.font = '700 17px Aptos, "Segoe UI", system-ui, sans-serif';
     for (const e of ends) {
       const tw = cx.measureText(e.txt).width, x = X(t);
       const lx = x + 8 + tw < w - pr ? x + 8 : x - 8 - tw;
@@ -829,7 +838,7 @@ async function fire() {
   fired = true; busy = true; following = true; al.classList.add('on');
   const g = gen;
   status(`Alarm at ${fmt(detectT)}: the dynamic PCA monitor left its normal limits. Investigating.`, 'alarm');
-  $('#flowsub').textContent = `Alarm at ${fmt(detectT)}. The page moves down as stages open; scroll anytime, and it picks up again at the newest step.`;
+  $('#flowsub').textContent = `Alarm at ${fmt(detectT)}.`;
   const res = await fetch('/api/run', { method: 'POST', body: JSON.stringify({ demo: DEMOS[cur].id, mode: engine() }) });
   const data = await res.json();
   if (g !== gen) return;
@@ -884,12 +893,12 @@ async function monitorStage(g) {
 
 /* ---------- the event stream, stage by stage ---------- */
 const S = { runner: null, hy: null, hyps: {}, steps: null, docs: null, think: null, boxes: null, fetcher: null,
-            fits: {}, ruled: {}, crew: 0, chalk: null, prof: null, cutoff: null, verdictShown: false, sandboxes: [] };
+            fits: {}, ruled: {}, crew: 0, chalk: null, prof: null, cutoff: null, verdictShown: false, sandboxes: [], tl: null, tests: {}, lastCode: null };
 const SANDBOX_CREW = [CREW.cy, CREW.dee, CREW.eli, CREW.ada, CREW.ben];
 
 async function consume(g) {
   Object.assign(S, { runner: null, hy: null, hyps: {}, steps: null, docs: null, think: null, boxes: null,
-                     fetcher: null, fits: {}, ruled: {}, crew: 0, chalk: null, prof: null, cutoff: null, verdictShown: false, sandboxes: [] });
+                     fetcher: null, fits: {}, ruled: {}, crew: 0, chalk: null, prof: null, cutoff: null, verdictShown: false, sandboxes: [], tl: null, tests: {}, lastCode: null });
   while (g === gen) {
     if (!queue.length) {
       if (finished) break;
@@ -923,7 +932,31 @@ function agentStage() {
   }
 }
 
+/* the stage between the monitor and the sandboxes: what is about to be tested, in test order */
+function testCard(id, label, note) {
+  if (on(5)) S.tl = add(bodyOf(5), '', 'tests');
+  if (!id || S.tests[id]) return;
+  const n = Object.keys(S.tests).length + 1;
+  S.tests[id] = add(S.tl, `<span class="n">${n}</span><code>${esc(id)}</code><span class="pv">${note || ''}</span><span class="nm">${esc(label || '')}</span>`, 'hyp pick');
+}
+
+/* Code's own steps are one line each, and a run of the same tool shares one card: the panel reads as
+   a short account of what the page is showing, not a dump of every call. */
+function codeLine(tool, text, cls = '') {
+  agentStage();
+  S.think?.remove(); S.think = null;
+  let c = S.lastCode;
+  if (!c || c.tool !== tool || logEl.lastElementChild !== c.el)
+    c = S.lastCode = { tool, el: add(S.steps, `<div class="st"><code>${esc(tool)}</code><span class="ct"></span></div><ul class="ln"></ul>`, 'step code') };
+  c.el.querySelector('ul').insertAdjacentHTML('beforeend', `<li class="in ${cls}">${esc(text)}</li>`);
+  const n = c.el.querySelectorAll('li').length;
+  c.el.querySelector('.ct').textContent = n > 1 ? `×${n}` : '';
+  follow(c.el);
+  return c.el;
+}
+
 function stepCard(ev) {
+  if (ev.by !== 'model' && ev.kind !== 'refused') return codeLine(ev.tool || ev.kind, ev.title);
   agentStage();
   S.think?.remove(); S.think = null;
   const model = ev.by === 'model';
@@ -962,8 +995,7 @@ async function handle(ev, g) {
     case 'run_physics_checks': {
       agentOn();
       const n = (info.checks || []).length, bad = (info.checks || []).filter(c => c.status === 'inconsistent').length;
-      add(logEl, `<div class="st"><code>run_physics_checks</code><span>${n} conservation checks${bad ? `, ${bad} inconsistent` : ''}</span></div>
-        <div class="mt">run by the system, before the model starts; the checks outrank it</div>`, 'step code');
+      codeLine('run_physics_checks', `${n} conservation checks${bad ? `, ${bad} inconsistent` : ''}`);
       const ul = add(bodyOf(0), '<h4>Physics checks (code, before the model starts; they outrank it)</h4><ul class="checks"></ul>', '');
       for (const c of info.checks || []) {
         const cls = c.status === 'consistent' ? 'ok' : c.status === 'inconsistent' ? 'bad' : 'na';
@@ -1002,22 +1034,33 @@ async function handle(ev, g) {
         S.ruled[r.id] = r;
         S.hyps[r.id]?.classList.replace('pick', 'drop');
         agentStage();
-        add(S.steps, `<div class="st"><code>physics</code><span>Ruled out ${esc(r.id)} (${esc(r.label)})</span></div><div class="dt">${esc(r.reason)}</div><div class="mt">run by the system</div>`, 'step refused');
+        codeLine('physics', `Ruled out ${r.id} (${r.label})`);
         await sleep(400); if (!ok()) return;
+      }
+      return;
+    }
+    case 'plan:rank': {
+      stepCard(ev);
+      for (const id of info.will_test || []) {
+        const h = (info.ranked || []).find(r => r.id === id) || {};
+        testCard(id, h.label, h.score != null ? `score ${Number(h.score).toFixed(2)}` : '');
+        await sleep(350); if (!ok()) return;
       }
       return;
     }
     case 'run_experiment':
       if (ev.kind === 'refused') { stepCard(ev); return; }
-      stepCard(ev);
+      if (ev.by === 'model') stepCard(ev);   // code's own runs are logged when their sandbox prints the fit
+      // modes without a ranking step list each hypothesis as its experiment arrives
+      testCard(info.id, info.label); done(5);
       // not awaited: each sandbox starts as its experiment arrives, so they all type and print together
       S.sandboxes.push(sandbox(ev, info, g).catch(e => console.error(e)));
       await sleep(150);
       return;
     case 'conclude': case 'declare_unknown':
       if (ev.kind === 'refused') { stepCard(ev); say(S.runner, 'Refused by code'); return; }
-      stepCard(ev);
       await Promise.all(S.sandboxes); if (!ok()) return;   // the fits are read only once every sandbox has finished
+      stepCard(ev);
       await consolidate(ev, info, g);
       return;
     case 'propose_new_cause': case 'test_predictions':
@@ -1071,6 +1114,8 @@ async function sandbox(ev, info, g) {
   pose(sci, info.passes ? 'cheer' : 'shrug', who); say(sci, info.passes ? 'It fits!' : `Nope, ${info.distance.toFixed(2)}σ off`);
   S.fits[info.id] = info; S.cutoff = info.cutoff;
   if (S.hyps[info.id]) S.hyps[info.id].querySelector('.pv').textContent = info.distance.toFixed(2) + 'σ';
+  if (S.tests[info.id]) S.tests[info.id].querySelector('.pv').textContent = info.distance.toFixed(2) + 'σ';
+  codeLine('run_experiment', `${info.id}: ${info.distance.toFixed(2)}σ, ${info.passes ? 'passes' : 'fails'}`);
 }
 
 /* stage 3: the fits against the cutoff, and the verdict code reached */
@@ -1186,7 +1231,7 @@ async function report(g) {
   done(4); busy = false;
   agentEl.classList.add('done'); logPill.textContent = 'done ✓';
   runsEl.querySelectorAll('.run')[cur]?.classList.add('did');
-  status('Report ready. Press Reveal to see the true cause, or pick another case.', 'done');
+  status('Report ready.', 'done');
 }
 
 function renderActions(sideCol, R) {

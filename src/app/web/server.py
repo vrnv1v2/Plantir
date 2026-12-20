@@ -104,16 +104,11 @@ def model_status() -> dict:
     cached = isinstance(provider, CachingProvider) and provider.folder.is_dir() \
         and any(provider.folder.rglob("*.json"))
     if live:
-        note = ("A language model is connected and called live. Agent: it proposes five hypotheses, code "
-                "ranks them and tests the top three, code decides (at most three model calls). Step-by-step: "
-                f"it chooses each tool, up to {MAX_TOOL_CALLS} calls. Code runs and judges every step. "
-                f"A call that fails or takes over {LIVE_TIMEOUT_S:g} s is replayed from "
-                "the recordings if that exact step was recorded, or the scripted investigator finishes the case.")
+        note = "Live model. Code runs and judges every step."
     elif cached:
-        note = ("No model is connected, but recorded model replies (FAULTLAB_LLM_CACHE) will replay "
-                "for the demo cases. Other cases fall back to the scripted investigator.")
+        note = "No model connected: recorded replies replay."
     else:
-        note = "No model is configured (.env), so cases run with the scripted investigator."
+        note = "No model configured: scripted only."
     return {"agent_available": live or cached, "default": "agent" if live or cached else "scripted",
             "note": note,
             "options": [{"id": "agent", "label": "Agent: plan, then test the top 3", "model": True},

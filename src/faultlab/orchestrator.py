@@ -195,8 +195,10 @@ DEADLINE_NOTE = ("You have used {used} of {total} tool calls. Reach a verdict no
                  "test_predictions if calls remain). The last call is reserved for recommend_actions, "
                  "which the system makes.")
 # Reasoning models spend part of this budget before the visible reply; at 600 the
-# longest call (propose_new_cause with its predictions) was cut off mid-JSON.
-MAX_TOKENS_PER_CALL = 2000
+# longest call (propose_new_cause with its predictions) was cut off mid-JSON, and at
+# 2000 gemini-4-hydrogen spent ~1600 tokens thinking and cut off the five-hypothesis
+# plan. It is a ceiling, not a target: a model that thinks less is not charged for it.
+MAX_TOKENS_PER_CALL = 16000
 RESULT_CHARS = 1500           # how much of each tool result the model is shown
 
 
