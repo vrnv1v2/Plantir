@@ -399,6 +399,13 @@ def load_xgboost(known: list[str], monitor=None):
     def predict(observed) -> str:
         x = np.asarray(feats.features(observed, monitor), dtype=float).reshape(1, -1)
         return classes[int(np.asarray(clf.predict(x)).ravel()[0])]
+
+    def rank(observed) -> list[tuple[str, float]]:
+        # The same ranking the agent's classify tool hands the model, so llm+xgb sees what it sees.
+        x = np.asarray(feats.features(observed, monitor), dtype=float).reshape(1, -1)
+        p = np.asarray(clf.predict_proba(x)).ravel()
+        return sorted(zip(classes, (float(q) for q in p)), key=lambda r: -r[1])
+    predict.rank = rank
     return predict, None
 
 
@@ -412,7 +419,7 @@ LLM_SYSTEM = ("You diagnose faults on the Tennessee Eastman plant from sensor da
 from faultlab.orchestrator import MAX_TOKENS_PER_CALL as LLM_REPLY_TOKENS
 
 
-def method_llm(suite: Suite, observed, truth, allowed, provider) -> Outcome:
+def method_llm(suite: Suite, observed, truth, allowed, provider, xgb=None) -> Outcome:
     """The model alone: the case's evidence window and the known faults, no experiments.
 
     It sees the same hour of data as every other method: the alarm's top readings
@@ -430,14 +437,29 @@ def method_llm(suite: Suite, observed, truth, allowed, provider) -> Outcome:
                        f"({catalog.mechanism('tep', f)['type']})" for f in allowed)
     prompt = (f"{tep_dictionary.PLANT_DESCRIPTION}\nKnown faults:\n{faults}\n\n"
               "The readings that moved most, over the hour around the alarm (in standard "
-              f"deviations of normal operation):\n{readings}\n\n"
-              'Reply with JSON only: {"answer": one fault id from the list, or "none"}.')
+              f"deviations of normal operation):\n{readings}\n\n")
+    name = "llm-alone"
+    if xgb is not None:
+        # llm+xgb: everything llm-alone sees plus the classifier's ranking, worded as the agent's
+        # classify tool words it. The only thing it then lacks against faultlab is the experiment.
+        name = "llm+xgb"
+        ranking = "\n".join(f"- {f}: {q:.2f}" for f, q in xgb.rank(observed))
+        prompt += ("A classifier's ranking of the known faults for this same hour (trained on the "
+                   "known faults' training runs only; it always names a known fault and cannot say "
+                   f"none fits):\n{ranking}\n\n"
+                   'Reply with JSON only: {"reasoning": two or three sentences, "answer": one fault '
+                   'id from the list, or "none"}.')
+    else:
+        prompt += 'Reply with JSON only: {"answer": one fault id from the list, or "none"}.'
     reply = provider.complete(prompt, system=LLM_SYSTEM, max_tokens=LLM_REPLY_TOKENS, temperature=0.0)
     raw = reply.json()
     answer = raw.get("answer") if isinstance(raw, dict) else None
+    answer = answer.strip().lower().replace(" ", "") if isinstance(answer, str) else None
     predicted = ABSTAIN if answer == "none" else (answer if answer in allowed else None)
-    return Outcome("llm-alone", truth, predicted, [predicted] if predicted else [], 0,
-                   extra={"tokens": int(reply.tokens or 0)})
+    extra = {"tokens": int(reply.tokens or 0)}
+    if xgb is not None and isinstance(raw, dict):
+        extra["reasoning"] = str(raw.get("reasoning", ""))[:600]
+    return Outcome(name, truth, predicted, [predicted] if predicted else [], 0, extra=extra)
 
 
 # Tool calls the agent gets per case in the evaluation. 8 is the fewest that reach either
@@ -558,7 +580,7 @@ def agent_notes(df: pd.DataFrame) -> list[str]:
 
 
 def run_even_suite(runs: int = 10, quick: bool = False, workers: int = 8,
-                   stepwise_agent: bool = False) -> tuple[pd.DataFrame, dict]:
+                   stepwise_agent: bool = False, llm_only: bool = False) -> tuple[pd.DataFrame, dict]:
     """Known and unknown conditions on the even split. Returns rows and run notes.
 
     Cases run on `workers` threads: almost all the time is spent waiting for the
@@ -595,8 +617,11 @@ def run_even_suite(runs: int = 10, quick: bool = False, workers: int = 8,
         ]
         if llm_skip is None:
             outs.append(method_llm(suite, observed, truth, candidates, provider))
-            outs.append(method_agent(suite, observed, truth, candidates, provider, threshold))
-            if stepwise_agent:
+            if xgb is not None:
+                outs.append(method_llm(suite, observed, truth, candidates, provider, xgb=xgb))
+            if not llm_only:
+                outs.append(method_agent(suite, observed, truth, candidates, provider, threshold))
+            if stepwise_agent and not llm_only:
                 outs.append(method_agent_stepwise(suite, observed, truth, candidates, provider, threshold))
         if xgb is not None:
             outs.append(Outcome("xgboost", truth, xgb(observed), [], 0))
@@ -900,6 +925,8 @@ def main() -> int:
     ap.add_argument("--second-round", action="store_true", help="with --agent: SECOND_ROUND on")
     ap.add_argument("--workers", type=int, default=8,
                     help="tep even split: cases run in parallel (the model calls dominate)")
+    ap.add_argument("--llm-only", action="store_true",
+                    help="tep even split: skip the agent row (faster; llm-alone and llm+xgb still run)")
     ap.add_argument("--stepwise-agent", action="store_true",
                     help="tep even split: also score the step-by-step agent (expensive: ~40k tokens a case)")
     args = ap.parse_args()
@@ -914,13 +941,15 @@ def main() -> int:
         print(f"table -> {out.relative_to(RESULTS.parent)}")
     elif args.plant == "tep" and args.split == "even":
         df, notes = run_even_suite(runs=args.runs, quick=args.quick, workers=args.workers,
-                                   stepwise_agent=args.stepwise_agent)
+                                   stepwise_agent=args.stepwise_agent, llm_only=args.llm_only)
         text = summarise_even(df, notes)
         print(text)
         if not args.quick:
+            # --llm-only leaves out the agent row, so it gets its own file rather than overwriting the full table.
+            out = RESULTS / ("llm_xgb.md" if args.llm_only else "even_split.md")
             RESULTS.mkdir(exist_ok=True)
-            (RESULTS / "even_split.md").write_text(text, encoding="utf-8")
-            print(f"table -> {(RESULTS / 'even_split.md').relative_to(RESULTS.parent)}")
+            out.write_text(text, encoding="utf-8")
+            print(f"table -> {out.relative_to(RESULTS.parent)}")
     elif args.plant == "tep":
         df, threshold, candidates = run_tep_suite(runs=args.runs, quick=args.quick)
         print(summarise_tep(df, threshold, candidates))
